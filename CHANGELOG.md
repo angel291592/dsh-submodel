@@ -11,6 +11,18 @@
 - `configure_submodel` 成功保存后，结果末尾附一行仓库链接与 star 邀请；失败、冲突、拒绝授权与重开等路径都不出现这一行。
 - 新增 1 条常驻检查（fixture 144 → 145）：成功路径带链接，重开与失败路径不带。
 
+### 验证
+
+- `node tests/unit/flash-routing-fixture.mjs ./lib` → **145 条断言，`failed: 0`**
+- `python -m unittest discover -s tests/unit` → **7 个用例 `OK`**
+- `node tests/unit/public-profile-smoke.mjs` → **8 条断言，`failed: 0`**
+
+### 发布（2026-12-02）
+
+- npm：[dsh-submodel@0.4.4](https://www.npmjs.com/package/dsh-submodel/v/0.4.4)（MIT；16 个文件，content-sha256 `fc539b0f…`）
+- GitHub Release：[v0.4.4](https://github.com/angel291592/dsh-submodel/releases/tag/v0.4.4)
+- 流程：`scripts/release.ps1 0.4.4` 本地打包门禁 → `-ExpectedContentSha256 fc539b0f… -Publish` 推审定提交与注解 tag → release 工作流经 npm Trusted Publishing（OIDC）发布，并从 registry 下载复核同一内容摘要后同步 Release。
+
 ## 0.4.3（2026-12-02）
 
 **门面与分享层补齐，功能与 0.4.2 完全一致。** 这一版只改文档、截图与素材，插件代码零改动；发版是为了让
