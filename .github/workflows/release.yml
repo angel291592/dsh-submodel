@@ -223,7 +223,10 @@ jobs:
           set -euo pipefail
           REG_DIR="$RUNNER_TEMP/registry"
           mkdir -p "$REG_DIR"
-          for attempt in $(seq 1 10); do
+          # npm 的发布可能是异步处理：publish 打印「+ pkg@ver」后版本仍可能几分钟内查不到
+          # （2026-12-02 的 0.4.3 实测约 7 分半才可从 registry 取得）。窗口按最坏情况给足：
+          # 40 × 20 秒 ≈ 13 分钟，仍在 job 的 30 分钟上限内；失败时仍是一个真实失败。
+          for attempt in $(seq 1 40); do
             rm -f "$REG_DIR"/*.tgz 2>/dev/null || true
             if npm pack "dsh-submodel@$VERSION" --ignore-scripts --pack-destination "$REG_DIR" >/dev/null 2>&1; then
               REG_TGZ="$(ls -1 "$REG_DIR"/*.tgz 2>/dev/null | head -n 1)"
@@ -235,8 +238,8 @@ jobs:
               echo "registry 上的 dsh-submodel@$VERSION 与 tag 注解内容摘要一致"
               exit 0
             fi
-            echo "registry 尚未可取到同一内容（第 $attempt/10 次），稍后重试…"
-            sleep 15
+            echo "registry 尚未可取到同一内容（第 $attempt/40 次），稍后重试…"
+            sleep 20
           done
           echo '超时：registry 上的版本内容摘要与 tag 注解不一致或不可取，停止' >&2
           exit 1
