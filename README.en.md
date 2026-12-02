@@ -341,3 +341,7 @@ machine or in the repository:
 One-time setup: configure a Trusted Publisher in the npm package settings (repository
 `angel291592/dsh-submodel`, workflow `release.yml`, allow Direct publish). After that, releasing needs no
 npm password, one-time code, or token.
+
+---
+
+Friend link: [LINUX DO](https://linux.do/) (Chinese developer community)

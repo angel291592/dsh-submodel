@@ -321,3 +321,7 @@ node tests/unit/public-profile-smoke.mjs        # 干净用户配置的确定性
 
 首次接入需在 npm 包设置里一次性配置 Trusted Publisher（仓库 `angel291592/dsh-submodel`、
 工作流 `release.yml`，并允许 Direct publish），之后发版不再需要 npm 密码 / 动态码 / 令牌。
+
+---
+
+友情链接：[LINUX DO](https://linux.do/)（中文开发者社区）
