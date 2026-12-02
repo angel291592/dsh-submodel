@@ -23,6 +23,19 @@ npm 页面与 DSH 插件市场的详情页拿到新的 README、截图和项目�
 
 - 本次没有代码改动；发布门禁按仓库既有流程执行：三项常驻测试、私密检查、包内容摘要复核。
 
+### 发布（2026-12-02）
+
+- npm：[dsh-submodel@0.4.3](https://www.npmjs.com/package/dsh-submodel/v/0.4.3)（MIT；16 个文件，
+  content-sha256 `2b7f89d638dbd55ac45223a35f9f0adf4455fd5c6c142442f680512e9c438232`）
+- GitHub Release：[v0.4.3](https://github.com/angel291592/dsh-submodel/releases/tag/v0.4.3)
+- 流程：`scripts/release.ps1 0.4.3` 本地打包门禁 → `-ExpectedContentSha256 2b7f89d6… -Publish` 推审定提交与
+  注解 tag → release 工作流经 npm Trusted Publishing（OIDC）发布。npm 侧的发布在本次变为**异步处理**
+  （日志提示「being processed and may take a few minutes」），registry 实际可取得耗时约 7 分半，
+  超过了当时步骤里 10×15 秒的等待窗口，因此工作流在「从 registry 复核同一内容摘要」处失败、
+  GitHub Release 同步被跳过。两件事已在传播完成后手动补齐：从 registry 下载 0.4.3 复核
+  `pack-content-sha256` 与本地审阅候选一致，并按 CHANGELOG 的 0.4.3 段补建 Release。
+  同一轮把 release 工作流的等待窗口放宽到覆盖异步处理（40×20 秒），避免下一次发版重复踩到。
+
 ## 0.4.2（2026-11-25）
 
 **设置页模型列表始终标出所属渠道。** 此前只有当不同渠道的模型显示名相同时才追加渠道名；模型名不重复的用户
