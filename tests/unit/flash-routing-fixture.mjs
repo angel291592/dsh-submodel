@@ -2084,6 +2084,15 @@ await check('向导无设置、只读或问答失败时给手动路径，零写�
   }
 });
 
+await check('向导完成文案带 star 邀请，失败与重开路径不带', async () => {
+  const world = makeWizardWorld();
+  const result = await world.run();
+  assert(result.includes('已保存模型选择'), '成功路径先给出保存结果');
+  assert(result.includes('https://github.com/angel291592/dsh-submodel'), '成功路径附带仓库链接');
+  assert(!(await world.run()).includes('https://github.com/angel291592/dsh-submodel'), '重开路径不出现 star 邀请');
+  assert(!(await makeWizardWorld({ readOnly: true }).run()).includes('https://github.com/angel291592/dsh-submodel'), '失败路径不出现 star 邀请');
+});
+
 await check('Config：实时字段可重建，宿主保留严格校验，默认关闭', () => {
   const config = entry.Config({});
   assertEqual(config.watchdog.get(), { mode: 'off', tiers: ['expert'], warnTokens: 100000, graceMs: 60000, maxRetries: 1 });

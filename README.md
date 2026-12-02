@@ -280,7 +280,7 @@ node tests/unit/public-profile-smoke.mjs        # 干净用户配置的确定性
 
 | 检查 | 结果 |
 |---|---|
-| fixture | **144** 条断言，`failed: 0` |
+| fixture | **145** 条断言，`failed: 0` |
 | Python 驱动 | **7** 个用例 `OK` |
 | 公共 profile 冒烟 | **8** 条断言，`failed: 0` |
 
