@@ -15,7 +15,7 @@
 [![license](https://img.shields.io/npm/l/dsh-submodel.svg)](https://github.com/angel291592/dsh-submodel/blob/main/LICENSE)
 [![DSH >=0.2.2-rc.5](https://img.shields.io/badge/DSH-0.2.2--rc.5%20%E8%B5%B7-4d6bfe.svg)](https://github.com/angel291592/dsh-submodel)
 [![ci](https://github.com/angel291592/dsh-submodel/actions/workflows/ci.yml/badge.svg)](https://github.com/angel291592/dsh-submodel/actions/workflows/ci.yml)
-[![Awesome DSH Plugin](https://awesome-dsh-plugin.com/badge.svg)](https://awesome-dsh-plugin.com)
+[![Awesome DSH Plugin](https://awesome-dsh-plugin.com/badge.svg)](https://awesome-dsh-plugin.com/p/angel291592/dsh-submodel/)
 
 **中文** | [English](README.en.md)
 
@@ -285,6 +285,10 @@ node tests/unit/public-profile-smoke.mjs        # 干净用户配置的确定性
 | 公共 profile 冒烟 | **8** 条断言，`failed: 0` |
 
 隔离 Web 验证使用本地模拟模型，覆盖保存与重开、冲突草稿、目录恢复、连接更换、亮暗主题和键盘操作；也检查了官方控制工具和用量看护。真实 Desktop 配置与付费模型的组合未由这些检查验证。队形自检约束的是提示词，不保证模型逐字复述。
+
+## 收录授权
+
+本项目授权 [DSH Plugin](https://dsh-plugin.org/) 收录本仓库，并在该站展示插件信息。
 
 ## 参与贡献
 
