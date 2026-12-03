@@ -24,6 +24,12 @@
 
 ### 发布（2026-12-03）
 
+- npm：[dsh-submodel@0.4.6](https://www.npmjs.com/package/dsh-submodel/v/0.4.6)（MIT；16 个文件，content-sha256 `286852905…`）
+- GitHub Release：[v0.4.6](https://github.com/angel291592/dsh-submodel/releases/tag/v0.4.6)
+- 流程：`scripts/release.ps1 0.4.6` 本地打包门禁 → `-ExpectedContentSha256 286852905… -Publish` 推审定提交与注解 tag → release 工作流经 npm Trusted Publishing（OIDC）发布，并从 registry 下载复核同一内容摘要后同步 Release。
+- 发布后本机复核：`npm pack dsh-submodel@0.4.6` 下载的 tarball 汇总 `pack-content-sha256` 与 tag 注解一致（16 个文件）。
+- 发布期间修复：本机到 `registry.npmjs.org` 的 IPv6 路由超时，`release.ps1` 的 npm 可用性预检改用 `npm view`（不进包内容，包摘要不变；提交 `5150616`）。
+
 ## 0.4.5（2026-12-03）
 
 **强主脑的收尾执行默认下放给执行档。** 依据本机专家会话的用量分析（低脑力步骤约占六成 token，最大头是专家自己逐步读文件/检索，其次才是批量命令），调整 boss 模板与团队自检段的内置正文：判断与裁决留在主脑，成串的取证和收尾执行交给执行档。
