@@ -491,15 +491,18 @@ try {
             throw '发布前必须传入 -ExpectedContentSha256'
         }
         $tag = "v$Version"
-        try {
-            $npmVersionStatus = (Invoke-WebRequest -Uri "https://registry.npmjs.org/dsh-submodel/$Version" `
-                -SkipHttpErrorCheck -MaximumRedirection 0 -TimeoutSec 20 -ErrorAction Stop).StatusCode
-        } catch {
-            throw '无法核实 npm 发布目标是否可用，未打标签或推送。'
+        # npm registry 可用性预检用 npm 自己的网络栈：部分网络到 registry.npmjs.org 的 IPv6
+        # 不可达时，PowerShell 的 HttpClient 会一直等到超时，而 npm CLI 会正常回退 IPv4。
+        $npmProbe = Invoke-Native -Label "npm view dsh-submodel@$Version" -FilePath 'npm' `
+            -Arguments @('view', "dsh-submodel@$Version", 'version', '--json') -AllowFailure
+        $probeOutput = "$($npmProbe.Stdout)`n$($npmProbe.Stderr)"
+        if ($npmProbe.ExitCode -eq 0) {
+            throw "npm 版本已存在（npm view 返回了版本），未打标签或推送。"
         }
-        if ($npmVersionStatus -ne 404) {
-            throw "npm 版本已存在或状态无法确认（HTTP $npmVersionStatus），未打标签或推送。"
+        if ($probeOutput -notmatch 'E404') {
+            throw '无法核实 npm 发布目标是否可用（npm view 未返回 E404），未打标签或推送。'
         }
+        Write-Host "npm 预检：dsh-submodel@$Version 尚不存在，可以发布"
         $localTag = Invoke-Git "rev-parse tag $tag" @('rev-parse', '-q', '--verify', "refs/tags/$tag") -AllowFailure
         if ($localTag.ExitCode -eq 0) {
             throw "本地已存在 tag $tag，不覆盖旧 tag；如为上次失败残留，请人工确认后 git tag -d $tag"
