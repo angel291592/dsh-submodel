@@ -31,7 +31,7 @@ import zlib from 'node:zlib';
 
 const EXPECTED = {
   name: 'dsh-submodel',
-  version: '0.4.5',
+  version: '0.4.6',
   main: 'lib/index.js',
   type: 'module',
   bundlePatch: './cordis.patch.yml',

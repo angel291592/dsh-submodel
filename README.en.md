@@ -1,12 +1,27 @@
 # dsh-submodel
 
-**Two-way cross-model delegation policy for the official subagent.** A strong main model hands routine execution down to a cheaper model; a cheap main model escalates architecture-level problems to a strong one — routine token spend stays cheap, hard problems still get a strong model.
+**Capability-based delegation for DSH: save on routine work, never on judgment.**
+
+A strong model should not be a search engine, and a cheap model should not make architecture calls. dsh-submodel adds a configurable cross-model routing layer in front of the official `subagent`: **objectively checkable execution goes to the executor route, complex judgment escalates to the expert group.** Give each model a one-line note about what it is good for and the main model picks by strength instead of price. The policy text ships with no provider or model names — you configure the routes.
+
+| What the task looks like | Default route | Why |
+|---|---|---|
+| Tests, builds, CI, deploys; multi-file evidence gathering; batch retrieval and tidying | Executor route (cheap model) | Objectively checkable — a mistake is visible |
+| Architecture calls, cross-module contracts, concurrency and ordering, irreversible changes, key code and final writing | Main model / expert group (strong model) | Expensive to get wrong; not where to save |
+| A second opinion on an architecture-level conclusion | **Another model** in the expert group | A model re-reading itself tends to circle the same blind spot |
 
 > **What it solves**
-> - **Routine execution and retrieval** stay on a cheap model (e.g. DeepSeek Flash), so expensive models stay out of routine work.
-> - **Architecture and complex code or logic** escalate to a strong expert model (e.g. Claude).
-> - **Both directions**: whichever model is the main one, work goes to the right tier; delegated subagents cannot delegate further.
-> - You configure the provider/model behind each route; the policy text ships with no provider or model names.
+> - **Cheaper without getting weaker**: only objectively checkable execution is delegated; understanding, judgment, key code and final writing stay on the strong model. It saves tokens, not judgment.
+> - **By strength, not by price**: one note per model (prefer for code / architecture calls / independent review) lets the main model name the right one instead of always taking the cheapest.
+> - **A second opinion when it matters**: name a different model's subagent to review architecture-level conclusions — it cannot guarantee catching every error, but it is one more input than a model re-reading itself.
+> - **Both directions**: a strong main model pushes execution down; a cheap one escalates when out of its depth. Delegated subagents cannot delegate again.
+> - You configure the `provider/model` behind each route; the policy text carries no provider or model names.
+
+Why tier at all: in one of the author's own expert-session usage analyses, **low-judgment steps were about 60% of tokens**, with step-by-step file reading and repeated retrieval as the biggest part — hand those out and the strong model's time goes to judgment.
+
+Verifiable: every push runs **145 assertions** plus CI; npm releases go through Trusted Publishing (no long-lived token), and compatibility is listed per DSH version.
+
+One-line install: `dsh plugin --profile <your-profile> add dsh-submodel`
 
 ![dsh-submodel: the main model routes work to an executor route or expert routes](assets/hero.svg)
 
@@ -169,6 +184,10 @@ Built-in behaviour:
   CI, and deployment also default to the executor tier, with long output kept in the child; a
   run-read-search loop expected to pass four steps is packaged and delegated first. Final verification is
   ruled on by the main model while the child runs the commands.
+- **Second opinion**: review is not an escalation reason by itself (so reviews do not always upgrade).
+  Review goes to a normal subagent by default; only when **the reviewed item is complex enough**
+  (architecture, cross-module contracts, irreversible changes) does the main model name another model in
+  the expert group by its note, compare both sides, and decide.
 - **Children**: hard boundary — `delegate_task` / `subagent` / `subagent_fork` / `workflow` / `spawn_teammate`
   are unavailable to a child, preventing recursive delegation.
 - **`delegate_task`**: same parameters as the native `subagent` (`description`, `prompt`, and optional
@@ -273,6 +292,7 @@ does not affect other prompt sections.
 ## Known limitations
 
 - `preset` selects where the policy applies. Live agents keep their preferences from activation. New activations read the saved preferences. The host records model authorization when a conversation is created.
+- A second opinion is prompt guidance, not enforcement: "needs review" is not an escalation reason by default, and the expert route is named only when the reviewed item is complex enough. It reduces shared blind spots; it does not guarantee finding every error.
 - `texts.*` preserves custom guidance. Check it for calls to retired control tools when upgrading.
 - Team formation guidance is a prompt. The main model decides whether and how to act on it.
 
