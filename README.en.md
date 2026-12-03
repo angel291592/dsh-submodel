@@ -163,7 +163,12 @@ Built-in behaviour:
 
 - **Flash mode**: do the work yourself by default; ordinary subtasks go through `delegate_task` (no
   provider/model means the child inherits the current route). Escalate only for complex problems or tasks beyond your execution limits, choosing an expert by order and note.
-- **Boss mode**: understanding, judgment, and writing stay with the main model. Verifiable tasks use the first cost-effective model by default. The main model can name another model based on its note.
+- **Boss mode**: understanding, judgment, and writing stay with the main model. Verifiable tasks use the
+  first cost-effective model by default; the main model can name another model based on its note. Chained
+  evidence gathering (reading many files, repeated searches), pre-commit checks, evaluation runs, builds,
+  CI, and deployment also default to the executor tier, with long output kept in the child; a
+  run-read-search loop expected to pass four steps is packaged and delegated first. Final verification is
+  ruled on by the main model while the child runs the commands.
 - **Children**: hard boundary — `delegate_task` / `subagent` / `subagent_fork` / `workflow` / `spawn_teammate`
   are unavailable to a child, preventing recursive delegation.
 - **`delegate_task`**: same parameters as the native `subagent` (`description`, `prompt`, and optional
@@ -203,12 +208,14 @@ for each" before every real task and reports the conclusion in three fixed leadi
 - Greetings do not trigger it; follow-up questions, progress queries and retries reuse the earlier decision,
   and it re-evaluates only when the task scope or the set of editable files changes.
 - **Serial**: the third line is exactly "决定：本次串行，不用任务板" — zero task-board entries and zero
-  teammates, and the main model does the work itself.
+  teammates. Serial means orchestration and acceptance stay with the main model; the commands themselves
+  (full verification, real batch runs, builds, deploys) still default to the executor tier.
 - **Parallel**: the third line is "决定：并行 N 个队友", followed on the same line by each block's work,
   owner, write scope (read-only also stated), concrete model, acceptance method and dependencies; only 2–4
   mutually non-conflicting, independently verifiable blocks qualify.
-- In parallel mode the task board records each block's `write_scopes` and `blocked_by`; shared files,
-  integration, commits and final verification stay with the main model.
+- In parallel mode the task board records each block's `write_scopes` and `blocked_by`; edits to shared
+  files, integration, commits, and the final-verification verdict stay with the main model, while running
+  that verification defaults to the executor tier.
 - Model assignment reuses this package's routing (see the previous section): execution blocks go through
   `delegate_task`; independent reviews use a fresh context; escalation still follows "problem complexity /
   execution bottleneck" and never a review or risk label alone.
