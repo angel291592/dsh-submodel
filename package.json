@@ -1,6 +1,6 @@
 {
   "name": "dsh-submodel",
-  "version": "0.4.6",
+  "version": "1.0.0",
   "description": "Capability-based cross-model routing for the official DSH subagent: verifiable execution goes to a cheap model, judgment and hard problems to a strong one. 给 DSH 的按能力派活：有客观对错的执行块下放便宜模型，判断与难题留给强模型；模型按用途备注点名，不按价格排序。",
   "type": "module",
   "main": "lib/index.js",

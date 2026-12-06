@@ -21,7 +21,7 @@
 //   tarball-sha256      = SHA256(整个 .tgz 文件字节)
 //
 // 输出约束：隐私项只打印类别与公开路径，绝不打印命中的敏感值；出错时退出码为 1。
-// 候选契约：统一版 0.4.x（计划 §7.1；0.4.1 起放开 DSH 上界，见 CHANGELOG）。
+// 候选契约：1.x（统一版起步；0.4.1 起放开 DSH 上界，见 CHANGELOG）。
 
 import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
@@ -31,7 +31,7 @@ import zlib from 'node:zlib';
 
 const EXPECTED = {
   name: 'dsh-submodel',
-  version: '0.4.6',
+  version: '1.0.0',
   main: 'lib/index.js',
   type: 'module',
   bundlePatch: './cordis.patch.yml',
