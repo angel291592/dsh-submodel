@@ -23,6 +23,13 @@
 - 独立界面/交互审查一轮（只读代码审查，未实际渲染）：18 条意见采纳 15 条并已修正；未采纳 3 条——秒数输入不了小数（React 对数字输入框做宽松比较，输入「1.」不会被改写，不成立）、放弃草稿加确认或撤销、备注再加写法说明（按钮与示例已足够，不增加复杂度）。
 - 打成预览包装进作者本机的桌面 DSH 实际查看，界面正常；派活相关代码与已发布版本逐字节一致，只有设置页和文档不同。
 
+### 发布（2026-12-06）
+
+- npm：[dsh-submodel@1.0.0](https://www.npmjs.com/package/dsh-submodel/v/1.0.0)（MIT；16 个文件，content-sha256 `7808a89c…`），`latest` 指向 1.0.0。
+- GitHub Release：[v1.0.0](https://github.com/angel291592/dsh-submodel/releases/tag/v1.0.0)
+- 流程：`scripts/release.ps1 1.0.0` 本地打包门禁 → `-ExpectedContentSha256 7808a89c… -Publish` 推审定提交与注解 tag → release 工作流经 npm Trusted Publishing（OIDC）发布，并从 registry 下载复核同一内容摘要后同步 Release；推送触发的 ci 与 release 工作流均成功。
+- 发布后本机复核：`npm pack dsh-submodel@1.0.0` 下载的 tarball 经 `scripts/verify-package.mjs` 复核，`pack-content-sha256` 与 tag 注解一致（16 个文件）。作者桌面 DSH 已改为从 npm 安装 1.0.0，安装件与审定候选逐字节一致。
+
 ## 0.4.6（2026-12-03）
 
 **门面与分享层再补一版，功能与 0.4.5 完全一致。** 这一版只改 README、包描述与插件详情页文案，插件代码零改动；发版是为了让 npm 页面、DSH 插件市场详情页与社区索引拿到新的定位文案。
