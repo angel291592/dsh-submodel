@@ -19,7 +19,7 @@ A strong model should not be a search engine, and a cheap model should not make 
 
 Why tier at all: in one of the author's own expert-session usage analyses, **low-judgment steps were about 60% of tokens**, with step-by-step file reading and repeated retrieval as the biggest part — hand those out and the strong model's time goes to judgment.
 
-Verifiable: every push runs **145 assertions** plus CI; npm releases go through Trusted Publishing (no long-lived token), and compatibility is listed per DSH version.
+Verifiable: every push runs **152 assertions** plus CI; npm releases go through Trusted Publishing (no long-lived token), and compatibility is listed per DSH version.
 
 One-line install: `dsh plugin --profile <your-profile> add dsh-submodel`
 
@@ -111,7 +111,7 @@ sessions**, so open a new session (or restart the profile) after writing it.
 
 ### ② Plugin configuration
 
-**Settings page:** open **Plugins → Subagent model settings**. Add models to either group, change the order, and enter short notes such as “Prefer for code”. The first model in each group is the usual starting point; the main model can use the notes to pick another one. Allow each model separately in Subagent settings. If another page saves first, your draft is kept. Load the saved settings and review the draft before saving it. Reload the page if the connection changes.
+**Settings page:** open **Plugins → Subagent model settings**. The **At a glance** panel at the top updates as you edit: it shows which model takes everyday tasks and which takes difficult problems first, and lists what is still missing, such as no cost-effective model yet or chosen models that still need authorization. Add models to either group, change the order, and enter short notes such as “Prefer for code”. The first model in each group is the usual starting point; the main model can use the notes to pick another one. Allow each model separately in Subagent settings. Usage reminders show only the settings the chosen mode uses, and out-of-range numbers are flagged in place. If another page saves first, your draft is kept. Load the saved settings and review the draft before saving it. Reload the page if the connection changes.
 
 ![Plugins → Subagent model settings: order the cost-effective and expert models, add purpose notes, and set a default reasoning effort; model names in the screenshot are blurred](assets/screenshot-settings.png)
 
@@ -322,7 +322,7 @@ Current verification counts (CI runs the same commands on every push / PR, see `
 
 | Check | Result |
 |---|---|
-| fixture | **145** assertions, `failed: 0` |
+| fixture | **152** assertions, `failed: 0` |
 | Python driver | **7** test cases, `OK` |
 | Public-profile smoke | **8** assertions, `failed: 0` |
 

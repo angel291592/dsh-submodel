@@ -2798,8 +2798,8 @@ await check('入口：重复组装幂等且无写入副作用', () => {
 
 // ── 13. 设置页模型标签：每个模型都标出所属渠道（client.js 的目录投影）────────────
 // client.js 是浏览器端单文件模块（window.__ModuleLoader__），没有可 import 的导出；
-// 这里在假 window 里执行真源码，只注入一个测试用键取出内部的目录投影函数。
-function loadClientDirectory() {
+// 这里在假 window 里执行真源码，只注入一个测试用键取出内部的纯函数与文案字典。
+function loadClientInternals() {
   const clientSource = readFileSync(resolvePath(libDir, '..', 'client.js'), 'utf8');
   const anchor = "inject: ['slots', 'locale'],";
   const anchorAt = clientSource.indexOf(anchor);
@@ -2808,7 +2808,7 @@ function loadClientDirectory() {
   assert(returnAt >= 0, 'client.js 的模块返回结构已变化：找不到 return 标记');
   const eol = clientSource.includes('\r\n') ? '\r\n' : '\n';
   const instrumented = clientSource.slice(0, returnAt)
-    + `return {${eol}      __directoryOfForTest: directoryOf,${eol}      `
+    + `return {${eol}      __clientForTest: { directoryOf, watchdogFields, readinessOf, dictionaries, keyOf, modeLabels, statusTones },${eol}      `
     + clientSource.slice(returnAt + 'return {'.length);
   const react = {
     createElement: () => null,
@@ -2827,10 +2827,11 @@ function loadClientDirectory() {
     },
   };
   new Function('window', instrumented)(fakeWindow);
-  assert(typeof testedModule?.__directoryOfForTest === 'function', 'client.js 未暴露目录投影函数');
-  return testedModule.__directoryOfForTest;
+  assert(typeof testedModule?.__clientForTest?.directoryOf === 'function', 'client.js 未暴露目录投影函数');
+  return { ...testedModule.__clientForTest, source: clientSource };
 }
-const clientDirectoryOf = loadClientDirectory();
+const clientInternals = loadClientInternals();
+const clientDirectoryOf = clientInternals.directoryOf;
 await check('设置页模型标签：模型名不重复时也显示所属渠道', () => {
   const rows = clientDirectoryOf({
     groups: [
@@ -2854,6 +2855,66 @@ await check('设置页模型标签：同名模型按渠道区分且互不覆盖'
 await check('设置页模型标签：渠道显示名缺失时回退到渠道 id', () => {
   const rows = clientDirectoryOf({ groups: [{ id: 'chan-a', models: [{ id: 'model-one', name: 'Model One' }] }] });
   assertEqual(rows.map((row) => row.label), ['Model One · chan-a']);
+});
+
+// ── 14. 设置页引导：提醒模式只露出用得到的数值；派活一览说清还缺什么；中英文案齐备 ──────
+// 这些纯函数直接决定用户看到哪些输入框和哪些提示，是设置页「抓住重点」的依据。
+const { watchdogFields: clientWatchdogFields, readinessOf: clientReadinessOf, dictionaries: clientDictionaries,
+  keyOf: clientKeyOf } = clientInternals;
+const savedWatchdog = { mode: 'off', tiers: ['expert'], warnTokens: 100000, graceMs: 60000, maxRetries: 1 };
+const shownFields = (value) => [...clientWatchdogFields(value)].sort();
+await check('设置页引导：每种提醒模式只显示它实际用到的数值', () => {
+  assertEqual(shownFields({ ...savedWatchdog, mode: 'off' }), []);
+  assertEqual(shownFields({ ...savedWatchdog, mode: 'notify' }), ['warnTokens']);
+  assertEqual(shownFields({ ...savedWatchdog, mode: 'stop' }), ['graceMs', 'warnTokens']);
+  assertEqual(shownFields({ ...savedWatchdog, mode: 'retry' }), ['maxRetries', 'warnTokens']);
+  assertEqual(shownFields({ ...savedWatchdog, mode: 'notify', maxRetries: '2' }), ['warnTokens'], '输入框里的合法字符串不算填错');
+});
+await check('设置页引导：填错的数值即使与当前模式无关也会露出来，不会藏起来挡住保存', () => {
+  assertEqual(shownFields({ ...savedWatchdog, mode: 'off', maxRetries: '3' }), ['maxRetries']);
+  assertEqual(shownFields({ ...savedWatchdog, mode: 'notify', graceMs: '0.5' }), ['graceMs', 'warnTokens']);
+  assertEqual(shownFields({ ...savedWatchdog, mode: 'off', warnTokens: '' }), ['warnTokens']);
+});
+const cheapRoute = { provider: 'chan-a', model: 'cheap' };
+const strongRoute = { provider: 'chan-b', model: 'strong' };
+const catalogOf = (...routes) => new Map(routes.map((route) => [clientKeyOf(route), { ...route, label: route.model }]));
+const allowedOf = (...routes) => new Set(routes.map(clientKeyOf));
+await check('设置页引导：没有性价比模型时，一览首先提示补上', () => {
+  assertEqual(clientReadinessOf({ groups: { executors: [], experts: [strongRoute] }, catalog: catalogOf(strongRoute),
+    catalogStatus: 'ready', allowed: allowedOf(strongRoute) }), [{ key: 'needExecutor' }]);
+});
+await check('设置页引导：一览按去重后的模型数提示未授权，并单独提示已不可用的模型', () => {
+  const retired = { provider: 'chan-c', model: 'retired' };
+  assertEqual(clientReadinessOf({ groups: { executors: [cheapRoute, retired], experts: [strongRoute, cheapRoute] },
+    catalog: catalogOf(cheapRoute, strongRoute), catalogStatus: 'ready', allowed: allowedOf(strongRoute) }),
+  [{ key: 'needAccess', count: 1 }, { key: 'unavailableSaved', count: 1 }]);
+});
+await check('设置页引导：模型目录未加载完或读不到授权时，不误报不可用或未授权', () => {
+  assertEqual(clientReadinessOf({ groups: { executors: [cheapRoute], experts: [] }, catalog: new Map(),
+    catalogStatus: 'loading', allowed: allowedOf(cheapRoute) }), []);
+  assertEqual(clientReadinessOf({ groups: { executors: [cheapRoute], experts: [] }, catalog: catalogOf(cheapRoute),
+    catalogStatus: 'ready', allowed: undefined }), []);
+});
+await check('设置页文案：中英文键一一对应且没有空串', () => {
+  assertEqual(Object.keys(clientDictionaries.zh).sort(), Object.keys(clientDictionaries.en).sort(), '中英文文案键不一致');
+  for (const [locale, table] of Object.entries(clientDictionaries)) {
+    for (const [key, value] of Object.entries(table)) assert(typeof value === 'string' && value.trim() !== '', `${locale}.${key} 为空`);
+  }
+});
+await check('设置页文案：页面引用的文案键在字典里都存在', () => {
+  const referenced = new Set(['executors', 'experts', 'executorTier', 'expertTier', 'needExecutor', 'needAccess',
+    'unavailableSaved', 'unavailable', 'loading', 'readOnly', 'saving', 'fixNumbers', 'staleDraft', 'authorization',
+    'readyDraft', 'readySaved', 'routine', 'hard', 'notChosen', 'optionalNone']);
+  for (const [, args] of clientInternals.source.matchAll(/translate\(([^()]*)\)/g)) {
+    // Literals compared with === / !== are states, not keys.
+    for (const [, key] of args.matchAll(/(?<![=!]==\s*)'([A-Za-z]+)'/g)) referenced.add(key);
+  }
+  for (const [, key] of clientInternals.source.matchAll(/\bkey: '([A-Za-z]+)'/g)) referenced.add(key);
+  for (const [, key] of clientInternals.source.matchAll(/setFeedback\('([A-Za-z]+)'\)/g)) referenced.add(key);
+  for (const label of Object.values(clientInternals.modeLabels)) referenced.add(label).add(`${label}Help`);
+  for (const key of Object.keys(clientInternals.statusTones)) referenced.add(key);
+  assertEqual([...referenced].filter((key) => !Object.hasOwn(clientDictionaries.en, key)), [], '页面引用了字典里没有的文案键');
+  return `${referenced.size} 个键`;
 });
 
 // ── 输出 ─────────────────────────────────────────────────────────────────────
