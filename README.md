@@ -19,7 +19,7 @@
 
 为什么值得分层：在作者本机的一次专家会话用量分析里，**低脑力步骤约占六成 token**，最大头是逐步读文件与反复检索——这些活交给执行档，贵模型的时间才花在判断上。
 
-可核查：每次 push 跑 **152 条断言** + CI，npm 发布走 Trusted Publishing（不存长期令牌），兼容性按 DSH 版本逐条标注。
+可核查：每次 push 跑 **152 条断言** + CI，npm 发布走 Trusted Publishing（不存长期令牌），兼容性按 DSH 版本逐条标注。**自 1.0.0 起按[语义化版本](https://semver.org/lang/zh-CN/)承诺：1.x 内不会弄坏已保存的配置和既有用法。**
 
 安装只要一行：`dsh plugin --profile <你的 profile> add dsh-submodel`
 

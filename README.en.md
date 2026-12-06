@@ -19,7 +19,7 @@ A strong model should not be a search engine, and a cheap model should not make 
 
 Why tier at all: in one of the author's own expert-session usage analyses, **low-judgment steps were about 60% of tokens**, with step-by-step file reading and repeated retrieval as the biggest part — hand those out and the strong model's time goes to judgment.
 
-Verifiable: every push runs **152 assertions** plus CI; npm releases go through Trusted Publishing (no long-lived token), and compatibility is listed per DSH version.
+Verifiable: every push runs **152 assertions** plus CI; npm releases go through Trusted Publishing (no long-lived token), and compatibility is listed per DSH version. **From 1.0.0, releases follow [semantic versioning](https://semver.org/): 1.x keeps saved configuration and existing workflows working.**
 
 One-line install: `dsh plugin --profile <your-profile> add dsh-submodel`
 
