@@ -2,7 +2,7 @@
 
 本包是作者自建路由插件策略层的公版化产物；公开名定为 `dsh-submodel`。
 
-## 未发布（1.0.1）
+## 1.0.1（2026-12-09）
 
 **修「设置页看起来卡死」：连接刷新后不再要求重新载入页面。** 只改 `client.js` 的设置页响应逻辑与中英文案，保存格式与派活行为不变，已保存配置无需迁移。
 
@@ -20,6 +20,7 @@
 - `node tests/unit/flash-routing-fixture.mjs ./lib` → **152** 条断言，`failed: 0`
 - `python -m unittest discover -s tests/unit` → **7** 个用例 `OK`
 - `node tests/unit/public-profile-smoke.mjs` → **8** 条断言，`failed: 0`
+- 隔离真实实例（独立 `DSH_HOME`、独立端口，不触碰作者本机日常 profile）：客户端包进入 boot 清单、`settings/describe` 提供 `submodel` 段（共 24 个命名空间）、`session/modelCatalog` 可用；断开再恢复连接后宿主自己重新发起 `settings/describe`——这正是「页面无需重新载入就能恢复」所依赖的前提。
 
 ## 1.0.0（2026-12-06）
 
