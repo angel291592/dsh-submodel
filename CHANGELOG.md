@@ -2,6 +2,29 @@
 
 本包是作者自建路由插件策略层的公版化产物；公开名定为 `dsh-submodel`。
 
+## 1.0.2（2026-12-09）
+
+**修「派活被拒却看不出原因」：把宿主的真实理由带出来，并认下“填空式”档位写法。** 只改 `lib/policy.js` 与 `lib/delegation.js`，保存格式与配置项不变。
+
+### 修复
+
+- **派活失败不再被通用话术盖住。** 此前任何宿主拒绝都会被替换成 `Delegation was refused. Check model availability and permission in the subagent settings.`，模型和人都误以为是“模型不可用 / 没授权”，于是反复换写法重试。现在错误里直接带出宿主原文（例如 `provider "…" model "…" does not support reasoning effort "medium"`）。
+- **推理档位被拒时追加修复指引**：省略 `reasoning_effort` 使用模型默认，或用 `list_subagent_models` 为该模型列出的档位 id。
+- **`reasoning_effort` 写成 `default` / `(default)` 时按“未指定”处理。** 模型容易把目录里的 `max (default)` 读成档位名 `default`，而没有任何渠道声明过这个档位，原样转给宿主必然被拒。
+- `delegate_task` 的工具描述补一句：档位只能用 `list_subagent_models` 列出的 id，省略即用模型默认。
+
+### 证据（作者本机两个会话的原始日志）
+
+- `reseek-lead-main`：116 次派活中，`medium` **17 次全部失败**、`default` **2 次全部失败**；未传档位 87 次、`low` 7 次、`high` 3 次**全部成功**。失败时的调用形如 `provider=opencode-go3, model=deepseek-v4.1-flash, reasoning_effort=default`。
+- `reseek-kb-wiki`：同样规律（`default` 4 次、`medium` 1 次失败，`low`/`high` 成功）。
+- 根因在渠道声明：opencode 路由只声明 `off/low/high/max`，没有 `medium`，也没有 `default`。
+
+### 验证
+
+- `node tests/unit/flash-routing-fixture.mjs ./lib` → **154** 条断言，`failed: 0`（新增 2 条：`default`/`(default)` 归一到未指定并按配置默认档回落；档位被拒时错误里保留宿主原文且带 `hint:` 指引）
+- `python -m unittest discover -s tests/unit` → **7** 个用例 `OK`
+- `node tests/unit/public-profile-smoke.mjs` → **8** 条断言，`failed: 0`
+
 ## 1.0.1（2026-12-09）
 
 **修「设置页看起来卡死」：连接刷新后不再要求重新载入页面。** 只改 `client.js` 的设置页响应逻辑与中英文案，保存格式与派活行为不变，已保存配置无需迁移。

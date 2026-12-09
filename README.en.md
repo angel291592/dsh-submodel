@@ -19,7 +19,7 @@ A strong model should not be a search engine, and a cheap model should not make 
 
 Why tier at all: in one of the author's own expert-session usage analyses, **low-judgment steps were about 60% of tokens**, with step-by-step file reading and repeated retrieval as the biggest part — hand those out and the strong model's time goes to judgment.
 
-Verifiable: every push runs **152 assertions** plus CI; npm releases go through Trusted Publishing (no long-lived token), and compatibility is listed per DSH version. **From 1.0.0, releases follow [semantic versioning](https://semver.org/): 1.x keeps saved configuration and existing workflows working.**
+Verifiable: every push runs **154 assertions** plus CI; npm releases go through Trusted Publishing (no long-lived token), and compatibility is listed per DSH version. **From 1.0.0, releases follow [semantic versioning](https://semver.org/): 1.x keeps saved configuration and existing workflows working.**
 
 One-line install: `dsh plugin --profile <your-profile> add dsh-submodel`
 
@@ -288,6 +288,7 @@ does not affect other prompt sections.
 | No default execution model | Pick one in plugin details or use the first-run wizard |
 | The current conversation cannot use the chosen model | Allow it in Subagent settings and start a new conversation |
 | The model list fails to load | Select **Reload model list**. You can keep or remove any saved choice that is currently unavailable |
+| Delegation says "Delegation was refused" | The sentence after the colon is the host's own reason. If it mentions `does not support reasoning effort`, the effort id is not one that model declares: omit the parameter or use an id listed for that model |
 | The page says the connection was refreshed | Your draft was written before DSH reconnected. Select **Load saved settings and review draft**, then save; no page reload is needed |
 | The page says it is not connected to the background service | DSH is reconnecting automatically and the page recovers once it does; restart the DSH desktop app only if it never does |
 | The wizard is missing | It appears for a top-level agent in the target preset when no execution model is configured and native model selection is available |
@@ -326,7 +327,7 @@ Current verification counts (CI runs the same commands on every push / PR, see `
 
 | Check | Result |
 |---|---|
-| fixture | **152** assertions, `failed: 0` |
+| fixture | **154** assertions, `failed: 0` |
 | Python driver | **7** test cases, `OK` |
 | Public-profile smoke | **8** assertions, `failed: 0` |
 
