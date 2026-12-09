@@ -23,7 +23,7 @@ Verifiable: every push runs **152 assertions** plus CI; npm releases go through 
 
 One-line install: `dsh plugin --profile <your-profile> add dsh-submodel`
 
-![dsh-submodel: the main model routes work to an executor route or expert routes](assets/hero.svg)
+![dsh-submodel: the main model routes work to an executor route or expert routes](https://raw.githubusercontent.com/angel291592/dsh-submodel/main/assets/hero.svg)
 
 [![npm version](https://img.shields.io/npm/v/dsh-submodel.svg)](https://www.npmjs.com/package/dsh-submodel)
 [![npm downloads](https://img.shields.io/npm/dm/dsh-submodel.svg)](https://www.npmjs.com/package/dsh-submodel)
@@ -113,9 +113,9 @@ sessions**, so open a new session (or restart the profile) after writing it.
 
 **Settings page:** open **Plugins → Subagent model settings**. The **At a glance** panel at the top updates as you edit: it shows which model takes everyday tasks and which takes difficult problems first, and lists what is still missing, such as no cost-effective model yet or chosen models that still need authorization. Add models to either group, change the order, and enter short notes such as “Prefer for code”. The first model in each group is the usual starting point; the main model can use the notes to pick another one. Allow each model separately in Subagent settings. Usage reminders show only the settings the chosen mode uses, and out-of-range numbers are flagged in place. If another page saves first, your draft is kept. Load the saved settings and review the draft before saving it. Reload the page if the connection changes.
 
-![Plugins → Subagent model settings: the At a glance panel shows which model takes everyday tasks and which takes difficult problems, and what is still missing; model and channel names are blurred](assets/screenshot-settings.png)
+![Plugins → Subagent model settings: the At a glance panel shows which model takes everyday tasks and which takes difficult problems, and what is still missing; model and channel names are blurred](https://raw.githubusercontent.com/angel291592/dsh-submodel/main/assets/screenshot-settings.png)
 
-![Delegation models: order both groups, add purpose notes and set a default reasoning effort; model and channel names are blurred](assets/screenshot-models.png)
+![Delegation models: order both groups, add purpose notes and set a default reasoning effort; model and channel names are blurred](https://raw.githubusercontent.com/angel291592/dsh-submodel/main/assets/screenshot-models.png)
 
 **First-run wizard:** call `configure_submodel` from a top-level agent with `autoConfigure` on and no execution model configured. It asks for execution and expert models first, then asks separately whether to add host authorization. The two writes are separate; the wizard reports which succeeded. Saving an execution model hides the wizard.
 
@@ -212,7 +212,7 @@ Two typical calls:
 { "description": "review the state machine", "prompt": "<complete task>", "provider": "your-provider", "model": "your-model" }
 ```
 
-![Asked to "delegate this to a subagent", the main model runs the team formation self-check, delegates the work, and folds the subagent's findings into a table; model names and the sidebar are masked](assets/screenshot-demo.png)
+![Asked to "delegate this to a subagent", the main model runs the team formation self-check, delegates the work, and folds the subagent's findings into a table; model names and the sidebar are masked](https://raw.githubusercontent.com/angel291592/dsh-submodel/main/assets/screenshot-demo.png)
 
 ## Team formation self-check (optional, 0.3.0+)
 

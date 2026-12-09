@@ -23,7 +23,7 @@
 
 安装只要一行：`dsh plugin --profile <你的 profile> add dsh-submodel`
 
-![dsh-submodel：主脑按意图把任务路由到执行路由或专家路由](assets/hero.svg)
+![dsh-submodel：主脑按意图把任务路由到执行路由或专家路由](https://raw.githubusercontent.com/angel291592/dsh-submodel/main/assets/hero.svg)
 
 [![npm version](https://img.shields.io/npm/v/dsh-submodel.svg)](https://www.npmjs.com/package/dsh-submodel)
 [![npm downloads](https://img.shields.io/npm/dm/dsh-submodel.svg)](https://www.npmjs.com/package/dsh-submodel)
@@ -111,9 +111,9 @@ DSH 原生 `subagent` 默认只允许子代理沿用父会话的路由；要让�
 
 **设置页**：在 **插件 → 派活模型设置** 打开详情。页面最上方的「派活一览」随编辑实时显示日常任务和棘手问题各自先交给哪个模型，并逐条列出还缺什么，例如还没添加性价比模型、有几个已选模型还没授权。两组都可添加模型、调整顺序并写用途备注，例如「代码优先」。每组第一位是通常的起点，主模型也可根据备注选其他项。要用到的模型请在「子代理」设置单独授权。用量提醒只显示所选模式用得到的参数，超出范围的数值会就地标出。另一页先保存时，本页会保留草稿；读取最新设置并核对后再保存。连接更换后请重新载入页面。
 
-![插件 → 派活模型设置：顶部「派活一览」实时显示日常任务与棘手问题各由哪个模型承担、还缺什么；截图中模型与渠道名已模糊处理](assets/screenshot-settings.png)
+![插件 → 派活模型设置：顶部「派活一览」实时显示日常任务与棘手问题各由哪个模型承担、还缺什么；截图中模型与渠道名已模糊处理](https://raw.githubusercontent.com/angel291592/dsh-submodel/main/assets/screenshot-settings.png)
 
-![派活模型：两组模型各自排序、写用途备注、设默认推理强度；截图中模型与渠道名已模糊处理](assets/screenshot-models.png)
+![派活模型：两组模型各自排序、写用途备注、设默认推理强度；截图中模型与渠道名已模糊处理](https://raw.githubusercontent.com/angel291592/dsh-submodel/main/assets/screenshot-models.png)
 
 **首次配置向导**：顶层主代理尚未设置执行模型且 `autoConfigure` 开启时，可调用 `configure_submodel`。向导先询问执行与专家模型，再单独询问是否同时添加子代理模型授权。两处设置分别保存并报告结果；其中一处失败时，按向导提示复查。保存执行模型后，向导入口随即隐藏。
 
@@ -199,7 +199,7 @@ DSH 原生 `subagent` 默认只允许子代理沿用父会话的路由；要让�
 { "description": "复核状态机", "prompt": "<完整任务说明>", "provider": "your-provider", "model": "your-model" }
 ```
 
-![收到「派一个子代理整理测试文件」的任务后，主脑先做团队队形自检，再派子代理执行并把结果汇总成表；截图中的模型名与侧栏已做处理](assets/screenshot-demo.png)
+![收到「派一个子代理整理测试文件」的任务后，主脑先做团队队形自检，再派子代理执行并把结果汇总成表；截图中的模型名与侧栏已做处理](https://raw.githubusercontent.com/angel291592/dsh-submodel/main/assets/screenshot-demo.png)
 
 ## 团队队形自检（可选，0.3.0+）
 
