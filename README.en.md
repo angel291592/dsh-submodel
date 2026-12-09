@@ -111,7 +111,7 @@ sessions**, so open a new session (or restart the profile) after writing it.
 
 ### ② Plugin configuration
 
-**Settings page:** open **Plugins → Subagent model settings**. The **At a glance** panel at the top updates as you edit: it shows which model takes everyday tasks and which takes difficult problems first, and lists what is still missing, such as no cost-effective model yet or chosen models that still need authorization. Add models to either group, change the order, and enter short notes such as “Prefer for code”. The first model in each group is the usual starting point; the main model can use the notes to pick another one. Allow each model separately in Subagent settings. Usage reminders show only the settings the chosen mode uses, and out-of-range numbers are flagged in place. If another page saves first, your draft is kept. Load the saved settings and review the draft before saving it. Reload the page if the connection changes.
+**Settings page:** open **Plugins → Subagent model settings**. The **At a glance** panel at the top updates as you edit: it shows which model takes everyday tasks and which takes difficult problems first, and lists what is still missing, such as no cost-effective model yet or chosen models that still need authorization. Add models to either group, change the order, and enter short notes such as “Prefer for code”. The first model in each group is the usual starting point; the main model can use the notes to pick another one. Allow each model separately in Subagent settings. Usage reminders show only the settings the chosen mode uses, and out-of-range numbers are flagged in place. If another page saves first, your draft is kept. Load the saved settings and review the draft before saving it. If the connection drops or is replaced, the page recovers on its own — no reload needed. A draft written before that point is kept, and must be reviewed before it can be saved.
 
 ![Plugins → Subagent model settings: the At a glance panel shows which model takes everyday tasks and which takes difficult problems, and what is still missing; model and channel names are blurred](https://raw.githubusercontent.com/angel291592/dsh-submodel/main/assets/screenshot-settings.png)
 
@@ -288,6 +288,8 @@ does not affect other prompt sections.
 | No default execution model | Pick one in plugin details or use the first-run wizard |
 | The current conversation cannot use the chosen model | Allow it in Subagent settings and start a new conversation |
 | The model list fails to load | Select **Reload model list**. You can keep or remove any saved choice that is currently unavailable |
+| The page says the connection was refreshed | Your draft was written before DSH reconnected. Select **Load saved settings and review draft**, then save; no page reload is needed |
+| The page says it is not connected to the background service | DSH is reconnecting automatically and the page recovers once it does; restart the DSH desktop app only if it never does |
 | The wizard is missing | It appears for a top-level agent in the target preset when no execution model is configured and native model selection is available |
 | No settings page or question card is available | Use the profile patch under Configuration (two steps) |
 
@@ -328,7 +330,7 @@ Current verification counts (CI runs the same commands on every push / PR, see `
 | Python driver | **7** test cases, `OK` |
 | Public-profile smoke | **8** assertions, `failed: 0` |
 
-Isolated Web verification used local synthetic models. It covered save and reopen, conflicting drafts, model-list recovery, reconnects, light and dark themes, keyboard interaction, native control tools, and usage monitoring. It did not exercise a personal Desktop profile or paid models. The team-formation prompt cannot guarantee verbatim compliance by a model.
+Isolated Web verification used local synthetic models. It covered save and reopen, conflicting drafts, model-list recovery, light and dark themes, keyboard interaction, native control tools, and usage monitoring. Connection refreshes without a page reload, offline states and a stalled model-list request were covered separately by a DOM-level check (jsdom + React rendering the real `client.js` against stubbed host services). It did not exercise a personal Desktop profile or paid models. The team-formation prompt cannot guarantee verbatim compliance by a model.
 
 ## Listing authorization
 

@@ -17,8 +17,9 @@ window.__ModuleLoader__.load({
         staleDraft: 'This draft is based on older settings. Choose “Load saved settings and review draft” below, then save.',
         readySaved: 'Ready. New conversations use these settings.', readyDraft: 'Ready to save. New conversations use these settings once saved.',
         readOnly: 'These settings are read-only.', loadFailed: 'Could not load settings.', retry: 'Try again',
-        reconnect: 'Connection changed. Reload the page before editing again. Your draft was not sent to the new connection.',
-        reload: 'Reload page', saving: 'Saving…', saved: 'Saved. New conversations will use these settings.',
+        reconnect: 'Connection refreshed. This draft was written on the previous connection — review it before saving.',
+        saving: 'Saving…', saved: 'Saved. New conversations will use these settings.',
+        offline: 'Not connected to the background service. Reconnecting…',
         pending: 'Unsaved changes', saveFailed: 'Could not save settings. Try again.', transport: 'Connection lost. Please try again.',
         invalid: 'Some numbers are out of range. Fix the highlighted fields, then save.',
         conflict: 'Settings changed elsewhere. Choose “Load saved settings and review draft”, then save.',
@@ -70,8 +71,9 @@ window.__ModuleLoader__.load({
         staleDraft: '这份草稿基于旧设置。请先点下方「读取最新设置并核对草稿」，核对后再保存。',
         readySaved: '已就绪：新会话会按这里的设置派活。', readyDraft: '可以保存：保存后，新会话按这里的设置派活。',
         readOnly: '当前配置只读', loadFailed: '无法加载设置。', retry: '重试',
-        reconnect: '连接已更换。请重新加载页面后再编辑；旧草稿不会发往新连接。',
-        reload: '重新加载页面', saving: '正在保存…', saved: '已保存。新会话使用此配置',
+        reconnect: '连接已刷新。这份草稿是在上一段连接上写的，请先核对再保存。',
+        saving: '正在保存…', saved: '已保存。新会话使用此配置',
+        offline: '与后台的连接已断开，正在重新连接…',
         pending: '有未保存的修改', saveFailed: '保存失败。请重试', transport: '连接失败。请重试。',
         invalid: '有数值超出允许范围，请按提示修改后再保存。',
         conflict: '设置已在别处更新。点「读取最新设置并核对草稿」，核对后再保存。',
@@ -215,6 +217,10 @@ window.__ModuleLoader__.load({
       .submodel-feedback[data-tone=danger] {color:var(--dsw-alias-state-error-primary)}
       .submodel-feedback:is([data-tone=warning],[data-tone=attention]) {color:var(--dsw-alias-label-primary)}
       .submodel-state {display:flex;flex-wrap:wrap;align-items:center;gap:12px;padding:14px 16px;border:1px solid var(--dsw-alias-border-l2);border-radius:12px;background:var(--dsw-alias-card-fill)}
+      .submodel-banner {position:sticky;top:0;z-index:2;display:flex;flex-wrap:wrap;align-items:center;gap:10px 16px;padding:12px 16px;border:1px solid var(--dsw-alias-border-l2);border-radius:12px;background:var(--dsw-alias-card-fill)}
+      .submodel-banner p {flex:1 1 240px;font-size:13px;line-height:20px}
+      .submodel-banner[data-tone=danger] {border-color:var(--dsw-alias-state-error-primary)}
+      .submodel-banner[data-tone=danger] p {color:var(--dsw-alias-state-error-primary)}
       @container (max-width:600px) {
         .submodel-overview dl {grid-template-columns:minmax(0,1fr);gap:2px}
         .submodel-overview dd {margin-bottom:8px}
@@ -254,13 +260,22 @@ window.__ModuleLoader__.load({
       type: 'button', onClick, disabled, ...(ariaLabel === undefined ? {} : { 'aria-label': ariaLabel }), ...extra,
     }, label);
     const didLoad = (result) => result?.ok === true && Array.isArray(result.value?.groups);
+    // A stalled catalog request must end in a retryable failure, never in an endless "loading" label.
+    const catalogTimeoutMs = 15000;
+    const withTimeout = (promise, milliseconds) => new Promise((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error('model catalog request timed out')), milliseconds);
+      Promise.resolve(promise).then(
+        value => { clearTimeout(timer); resolve(value); },
+        error => { clearTimeout(timer); reject(error); },
+      );
+    });
     // One rule set drives inline field errors, field visibility and the save-time check.
     const watchdogLimits = { warnTokens: [1, Number.MAX_SAFE_INTEGER], graceMs: [1000, 600000], maxRetries: [0, 2] };
     const modeFields = { off: [], notify: ['warnTokens'], stop: ['warnTokens', 'graceMs'], retry: ['warnTokens', 'maxRetries'] };
     const modeLabels = { off: 'off', notify: 'notify', stop: 'stop', retry: 'retryMode' };
     const statusTones = {
       saved: 'success', pending: 'attention', review: 'attention', reviewOverlap: 'warning', conflict: 'warning',
-      reconnect: 'warning', saveFailed: 'danger', invalid: 'danger', transport: 'danger', loadFailed: 'danger',
+      reconnect: 'warning', offline: 'warning', saveFailed: 'danger', invalid: 'danger', transport: 'danger', loadFailed: 'danger',
     };
     const invalidNumber = (field, raw) => {
       const [minimum, maximum] = watchdogLimits[field];
@@ -346,8 +361,9 @@ window.__ModuleLoader__.load({
       const groupRef = useRef(null);
       const available = models.filter(model => !rows.some(row => keyOf(row) === keyOf(model)));
       const placeholder = catalogStatus === 'loading' ? translate('directoryLoading')
-        : catalogStatus === 'error' ? translate('directoryFailedAll')
-          : available.length > 0 ? translate('chooseModel') : translate(models.length > 0 ? 'noMoreModels' : 'noModels');
+        : catalogStatus === 'offline' ? translate('offline')
+          : catalogStatus === 'error' ? translate('directoryFailedAll')
+            : available.length > 0 ? translate('chooseModel') : translate(models.length > 0 ? 'noMoreModels' : 'noModels');
       // Keyboard users keep their place: after a removal, focus the next row's remove button or the add picker.
       const focusAfterRemove = (index) => requestAnimationFrame(() => {
         const removes = groupRef.current?.querySelectorAll('[data-submodel-remove]') ?? [];
@@ -399,6 +415,8 @@ window.__ModuleLoader__.load({
         catalogStatus === 'ready' && models.length === 0
           ? element('div', { className: 'submodel-callout', 'data-tone': 'warning' },
             element('p', null, translate('noModelsHelp')), button(translate('retryCatalog'), reloadCatalog)) : null,
+        catalogStatus === 'offline'
+          ? element('div', { className: 'submodel-callout', 'data-tone': 'warning' }, element('p', null, translate('offline'))) : null,
         catalogStatus === 'partial' || catalogStatus === 'error'
           ? element('div', { className: 'submodel-callout', 'data-tone': 'warning' },
             element('p', null, translate(catalogStatus === 'error' ? 'directoryFailedAll' : 'directoryFailed')),
@@ -491,7 +509,7 @@ window.__ModuleLoader__.load({
             error: error('maxRetries', 'invalidRetries'), onChange: val => update({ maxRetries: val }) }) : null) : null);
     }
 
-    function makeEditor({ form, authForm, mirror, generation, connectionChanged, getRemote }) {
+    function makeEditor({ form, authForm, mirror, generation, getRemote }) {
       const snapshotSource = sourceOf(form);
       const authSource = sourceOf(authForm);
       const mirrorSource = sourceOf(mirror);
@@ -513,18 +531,19 @@ window.__ModuleLoader__.load({
           return () => { active.current = false; };
         }, []);
         useEffect(() => {
-          if (!epoch || connectionChanged()) return undefined;
+          if (!epoch) { setCatalogState({ status: 'offline' }); return undefined; }
           let cancelled = false;
           const remote = getRemote();
           const refresh = () => {
-            if (cancelled || generationSource.read() !== epoch || connectionChanged()) return;
+            if (cancelled || generationSource.read() !== epoch) return;
             setCatalogState({ status: 'loading' });
             const accept = (result) => {
-              if (cancelled || generationSource.read() !== epoch || connectionChanged()) return;
+              if (cancelled || generationSource.read() !== epoch) return;
               setCatalogState(didLoad(result) ? { status: result.value.failures?.length ? 'partial' : 'ready', value: result.value }
                 : { status: 'error' });
             };
-            Promise.resolve().then(() => remote.session.modelCatalog()).then(accept, () => accept(undefined));
+            Promise.resolve().then(() => withTimeout(remote.session.modelCatalog(), catalogTimeoutMs))
+              .then(accept, () => accept(undefined));
           };
           const off = remote.$on?.('llm/adapters-updated', refresh);
           refresh();
@@ -540,10 +559,12 @@ window.__ModuleLoader__.load({
           return () => clearTimeout(timer);
         }, [feedback]);
 
-        const generationLost = connectionChanged() || (draft !== null && draft.epoch !== epoch);
+        // A newer connection does not invalidate the page: the settings mirror refreshes itself
+        // and a draft is only held back until the user reviews it against the fresh values.
+        const draftFromOlderConnection = draft !== null && draft.epoch !== epoch;
         const ready = isReady(saved);
-        const isStale = ready && draft !== null && saved.revision !== draft.revision;
-        const canEdit = ready && saved.writable && Boolean(epoch) && !generationLost && !mirrorState.error;
+        const isStale = ready && draft !== null && (saved.revision !== draft.revision || draftFromOlderConnection);
+        const canEdit = ready && saved.writable && Boolean(epoch) && !mirrorState.error;
         const settings = { ...saved.value, ...draft?.changes };
         const models = directoryOf(catalogState.value);
         const catalog = new Map(models.map(model => [keyOf(model), model]));
@@ -554,7 +575,7 @@ window.__ModuleLoader__.load({
         const changed = draft !== null && Object.keys(draft.changes).length > 0;
 
         function edit(field, value) {
-          if (!canEdit || busy.current || generationSource.read() !== epoch) return;
+          if (!canEdit || busy.current) return;
           if (feedback !== 'conflict') setFeedback('');
           setDraft(old => {
             const base = old ?? { revision: saved.revision, epoch, source: saved.value, changes: {} };
@@ -567,7 +588,7 @@ window.__ModuleLoader__.load({
 
         function review() {
           const current = snapshotSource.read();
-          if (connectionChanged() || generationSource.read() !== draft?.epoch || !isReady(current) || !current.writable) return;
+          if (draft === null || !isReady(current) || !current.writable) return;
           const changes = { ...draft.changes };
           let overlap = false;
           if (changes.modelGroups) {
@@ -585,13 +606,13 @@ window.__ModuleLoader__.load({
             else if (field === 'watchdog' && changes.watchdog && !equal(draft.source.watchdog, current.value.watchdog)) overlap = true;
           }
           const changed = Object.keys(changes).length > 0;
-          setDraft(changed ? { ...draft, changes, source: current.value, revision: current.revision } : null);
+          setDraft(changed ? { ...draft, changes, source: current.value, revision: current.revision, epoch } : null);
           setFeedback(changed ? (overlap ? 'reviewOverlap' : 'review') : 'noChanges');
         }
 
         async function save(event) {
           event.preventDefault();
-          if (!canEdit || !changed || busy.current || connectionChanged() || generationSource.read() !== draft.epoch) return;
+          if (!canEdit || !changed || busy.current) return;
           const before = snapshotSource.read();
           if (before.revision !== draft.revision) { setFeedback('conflict'); return; }
           if (!isReady(before) || !before.writable) return;
@@ -609,7 +630,7 @@ window.__ModuleLoader__.load({
           }
           const operations = fields.filter(field => Object.hasOwn(patch, field))
             .map(field => ({ op: 'set', path: [field], value: patch[field] }));
-          const currentConnection = () => active.current && !connectionChanged() && generationSource.read() === draft.epoch;
+          const currentConnection = () => active.current;
           busy.current = true;
           setSaving(true);
           setFeedback('');
@@ -630,22 +651,32 @@ window.__ModuleLoader__.load({
           }
         }
 
-        const problem = generationLost ? 'reconnect' : !epoch && ready ? 'transport' : mirrorState.error ? 'loadFailed'
+        const problem = !epoch ? (ready ? 'offline' : 'loading') : mirrorState.error ? 'loadFailed'
           : saved.status === 'unavailable' ? 'unavailable' : !ready ? 'loading' : !saved.writable ? 'readOnly' : '';
-        const status = problem || (saving ? 'saving' : isStale ? 'conflict' : feedback || (changed ? 'pending' : ''));
-        const availableModels = catalogState.status === 'loading' || catalogState.status === 'error' ? [] : models;
+        const staleKind = draftFromOlderConnection ? 'reconnect' : 'conflict';
+        const status = problem || (saving ? 'saving' : isStale ? staleKind : feedback || (changed ? 'pending' : ''));
+        // Problems and unreviewed drafts stay at the top of the page; the save bar is the second copy.
+        // Before the first loaded snapshot the page renders its own state box, so no banner is needed.
+        const banner = ready ? problem || (isStale && canEdit ? staleKind : '') : '';
+        const availableModels = ['loading', 'error', 'offline'].includes(catalogState.status) ? [] : models;
         const groups = importedGroups(settings);
         const numbersInvalid = Boolean(settings.watchdog)
           && Object.keys(watchdogLimits).some(field => invalidNumber(field, settings.watchdog[field]));
-        const feedbackLine = element('p', { className: 'submodel-feedback', role: 'status',
-          'data-tone': status ? statusTones[status] ?? 'neutral' : undefined }, status ? translate(status) : '');
-        const recovery = problem === 'reconnect' || problem === 'loadFailed' || problem === 'transport'
-          ? button(translate(problem === 'reconnect' ? 'reload' : 'retry'), reload, saving) : null;
+        const feedbackLine = element('p', { className: 'submodel-feedback', role: banner ? undefined : 'status',
+          'data-tone': status && status !== banner ? statusTones[status] ?? 'neutral' : undefined },
+          status && status !== banner ? translate(status) : '');
+        const recovery = problem === 'loadFailed' || problem === 'transport'
+          ? button(translate('retry'), reload, saving) : null;
+        const staleAction = isStale && canEdit ? button(translate('retain'), review, saving) : null;
+        const bannerLine = banner ? element('div', { className: 'submodel-banner', role: 'alert',
+          'data-tone': statusTones[banner] ?? 'warning' },
+          element('p', null, translate(banner)), banner === staleKind ? staleAction : recovery) : null;
         return element('section', { className: 'submodel-settings', 'data-submodel-settings': '' }, element('style', null, style),
           element('header', { className: 'submodel-header' },
             element('h3', null, translate('title')),
             element('p', { className: 'submodel-intro' }, translate('intro'))),
           ready ? element('form', { onSubmit: save, noValidate: true, 'aria-busy': saving },
+            bannerLine,
             element('fieldset', { disabled: !canEdit || saving, className: 'submodel-models', 'data-locked': canEdit ? undefined : '' },
               element(Overview, { groups, mode: settings.watchdog?.mode ?? 'off', changed, stale: isStale, numbersInvalid,
                 catalogStatus: catalogState.status, catalog, translate, accessKnown: allowed !== undefined,
@@ -656,11 +687,11 @@ window.__ModuleLoader__.load({
                 change: edit, models: availableModels, catalog, catalogStatus: catalogState.status, reloadCatalog, allowed, translate }),
               element(MonitoringFields, { value: settings.watchdog, grouped: Boolean(settings.modelGroups?.executors), change: edit, translate })),
             element('div', { className: 'submodel-savebar',
-              'data-pinned': changed || saving || isStale || feedback !== '' ? '' : undefined },
+              'data-pinned': changed || saving || isStale || banner !== '' || feedback !== '' ? '' : undefined },
               feedbackLine,
               element('div', { className: 'submodel-savebar-actions' },
                 recovery,
-                isStale && canEdit ? button(translate('retain'), review, saving) : null,
+                staleAction,
                 changed ? button(translate('discard'), () => { setDraft(null); setFeedback(''); }, saving) : null,
                 element('button', { type: 'submit', className: 'submodel-save', disabled: !canEdit || !changed || isStale || saving },
                   translate('save')))))
@@ -686,20 +717,13 @@ window.__ModuleLoader__.load({
         ctx.inject(['configForms', 'connection', 'remote', 'remote.session'], (bound) => {
           const forms = bound.configForms;
           const { generation } = bound.connection;
-          let firstGeneration = generation.getSnapshot();
-          let retired = false;
-          const unwatch = generation.subscribe(() => {
-            const current = generation.getSnapshot();
-            if (firstGeneration === undefined) firstGeneration = current;
-            else if (current !== firstGeneration) retired = true;
-          });
+          // The generation is read by the editor itself: a replaced connection refreshes the
+          // settings mirror in place, so the page keeps working instead of demanding a reload.
           updateEditor(makeEditor({
             form: forms.get('submodel'), authForm: forms.get('subagent-model-selection-settings'),
-            mirror: forms.describe(), generation, connectionChanged: () => retired, getRemote: () => bound.remote,
+            mirror: forms.describe(), generation, getRemote: () => bound.remote,
           }));
           return () => {
-            retired = true;
-            unwatch();
             updateEditor(undefined);
           };
         });
