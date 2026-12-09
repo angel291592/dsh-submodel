@@ -502,6 +502,21 @@ await check('resolveDelegationArgs: 非 Flash 显式给了 effort 就保留', ()
   assertEqual(r.args.reasoning_effort, 'max', '给了 effort 必须保留');
   assertEqual(r.args.provider, 'fixture-executor', 'route 仍补 executor');
 });
+await check('resolveDelegationArgs: 把 default/(default) 这类填空标记当成没点名档位', () => {
+  for (const marker of ['default', '(default)', 'JSONP-not-a-marker']) {
+    const resolved = policy.resolveDelegationArgs(
+      { prompt: 'x', provider: 'fixture-expert', model: 'example-opus', reasoning_effort: marker },
+      'boss',
+      EXECUTOR,
+      { executors: [], experts: [{ provider: 'fixture-expert', model: 'example-opus', reasoningEffort: 'high' }] },
+    );
+    assert(resolved.ok === true);
+    const expected = marker === 'JSONP-not-a-marker' ? marker : 'high';
+    assertEqual(resolved.args.reasoning_effort, expected, `marker=${marker} 应归一到 ${expected}`);
+  }
+  const boss = policy.resolveDelegationArgs({ prompt: 'x', reasoning_effort: 'default' }, 'boss', EXECUTOR);
+  assertEqual(boss.args.reasoning_effort, 'low', '标记值应回落到执行档的默认档位');
+});
 await check('resolveDelegationArgs: 完整显式 pair 不被改写、不注入 effort', () => {
   const r = policy.resolveDelegationArgs(
     { prompt: 'x', provider: 'fixture-expert', model: 'example-opus' },
@@ -734,9 +749,53 @@ await check('createDelegateTool: 子调用 isError 时抛出（不当成功 valu
     await tool.execute({ prompt: 'x' }, exec);
   } catch (error) {
     threw = true;
-    assert(error.message.includes('Delegation was refused') && !error.message.includes('child route denied'));
+    assert(error.message.includes('Delegation was refused'), '必须点明派活被拒');
+    assert(error.message.includes('child route denied'), '宿主真实原因必须带出来，不能被通用话术吞掉');
   }
   assert(threw, '子调用 isError 必须抛出，不能作为成功 value 返回');
+});
+await check('createDelegateTool: 档位被拒时带出宿主原文并给出修复指引', async () => {
+  const ctx = {
+    tools: {
+      execute: async () => ({
+        results: [{
+          callId: 'C1:delegate',
+          result: {
+            isError: true,
+            error: { message: 'provider "opencode-go3" model "deepseek-v4.1-flash" does not support reasoning effort "default"' },
+            content: [],
+          },
+        }],
+        additionalContexts: [],
+        concluded: false,
+      }),
+    },
+  };
+  const nativeDefinition = {
+    parameters: structuredClone(NATIVE_SUBAGENT_PARAMETERS),
+    output: { schema: { type: 'object' }, render: () => [{ type: 'text', text: 'x' }] },
+  };
+  const tool = delegation.createDelegateTool({ ctx, nativeDefinition, executor: EXECUTOR, logger: { info() {} } });
+  const exec = {
+    callId: 'C1',
+    signal: undefined,
+    agent: {
+      id: 'a',
+      options: { model: 'example-main' },
+      session: rootSession(() => ({ id: 's1', config: { provider: 'fixture-main', model: 'example-main' } })),
+    },
+    deferContext() { throw new Error('must not defer on failure'); },
+    concludeTurn() { throw new Error('must not conclude on failure'); },
+  };
+  let message = '';
+  try {
+    await tool.execute({ prompt: 'x', provider: 'opencode-go3', model: 'deepseek-v4.1-flash', reasoning_effort: 'default' }, exec);
+  } catch (error) {
+    message = error.message;
+  }
+  assert(message.includes('does not support reasoning effort'), '必须保留宿主的档位原文');
+  assert(message.includes('hint:'), '必须给出修复指引，否则模型只会重试');
+  assert(message.includes('list_subagent_models'), '指引要指向能查档位的地方');
 });
 await check('createDelegateTool: 成功时只返回 result.value 并转移延迟上下文', async () => {
   const deferred = [];
