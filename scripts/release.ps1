@@ -88,7 +88,10 @@ function Invoke-Native {
         }
         $stderrText = ''
         if (Test-Path -LiteralPath $stderrFile) {
-            $stderrText = [string](Get-Content -LiteralPath $stderrFile -Raw -ErrorAction SilentlyContinue)
+            # PowerShell 7.6：空文件的 Get-Content -Raw 返回 $null，`[string]$null` 仍是 $null，
+            # 后面 `$stderrText.Trim()` 会抛"不能对值为 Null 的表达式调用方法"，把真正的失败原因盖住。
+            $rawErr = Get-Content -LiteralPath $stderrFile -Raw -ErrorAction SilentlyContinue
+            if ($null -ne $rawErr) { $stderrText = [string]$rawErr }
         }
         $stdoutText = (@($stdout) | ForEach-Object { "$_" }) -join "`n"
         if ($code -ne 0 -and -not $AllowFailure) {
