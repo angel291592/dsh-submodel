@@ -19,7 +19,7 @@ A strong model should not be a search engine, and a cheap model should not make 
 
 Why tier at all: in one of the author's own expert-session usage analyses, **low-judgment steps were about 60% of tokens**, with step-by-step file reading and repeated retrieval as the biggest part — hand those out and the strong model's time goes to judgment.
 
-Verifiable: every push runs **154 assertions** plus CI; npm releases go through Trusted Publishing (no long-lived token), and compatibility is listed per DSH version. **From 1.0.0, releases follow [semantic versioning](https://semver.org/): 1.x keeps saved configuration and existing workflows working.**
+Verifiable: every push runs **158 assertions** plus CI; npm releases go through Trusted Publishing (no long-lived token), and compatibility is listed per DSH version. **From 1.0.0, releases follow [semantic versioning](https://semver.org/): 1.x keeps saved configuration and existing workflows working.**
 
 One-line install: `dsh plugin --profile <your-profile> add dsh-submodel`
 
@@ -32,7 +32,7 @@ One-line install: `dsh plugin --profile <your-profile> add dsh-submodel`
 [![ci](https://github.com/angel291592/dsh-submodel/actions/workflows/ci.yml/badge.svg)](https://github.com/angel291592/dsh-submodel/actions/workflows/ci.yml)
 [![Awesome DSH Plugin](https://awesome-dsh-plugin.com/badge.svg)](https://awesome-dsh-plugin.com/p/angel291592/dsh-submodel/)
 
-**Current release 1.0.2** · this version: a refused delegation now carries the host's own reason, and `default` reasoning effort is treated as unspecified · [full changelog](CHANGELOG.md)
+**Current release 1.1.0** · this version: a delegated subagent's name now carries the model tag (for example `gather-logs-flash`), so the subagent list shows which model is doing the work · [full changelog](CHANGELOG.md)
 
 [中文](README.md) | **English**
 
@@ -200,6 +200,9 @@ Built-in behaviour:
   groups applies; unset leaves it to the model. It goes through `ctx.tools.execute` and raises a real native call, so the host's
   allowlist, preflight, and permissions still apply. On success it returns the native receipt `{kind: 'activation', name}`.
   Use the name to look up or message the subagent. The runtime delivers a separate completion notice.
+  The child's `name` is composed as `<your name or agent-N>-<model tag>` (for example `gather-logs-flash`,
+  `agent-2-opus`), so the subagent list shows which model is doing the work at a glance; without a `name` the
+  plugin numbers it itself and retries with the next number when a generated name is already taken.
   Call `list_subagent_models` first if you are unsure which routes are authorized.
 
 Two typical calls:
@@ -329,7 +332,7 @@ Current verification counts (CI runs the same commands on every push / PR, see `
 
 | Check | Result |
 |---|---|
-| fixture | **154** assertions, `failed: 0` |
+| fixture | **158** assertions, `failed: 0` |
 | Python driver | **7** test cases, `OK` |
 | Public-profile smoke | **8** assertions, `failed: 0` |
 

@@ -19,7 +19,7 @@
 
 为什么值得分层：在作者本机的一次专家会话用量分析里，**低脑力步骤约占六成 token**，最大头是逐步读文件与反复检索——这些活交给执行档，贵模型的时间才花在判断上。
 
-可核查：每次 push 跑 **154 条断言** + CI，npm 发布走 Trusted Publishing（不存长期令牌），兼容性按 DSH 版本逐条标注。**自 1.0.0 起按[语义化版本](https://semver.org/lang/zh-CN/)承诺：1.x 内不会弄坏已保存的配置和既有用法。**
+可核查：每次 push 跑 **158 条断言** + CI，npm 发布走 Trusted Publishing（不存长期令牌），兼容性按 DSH 版本逐条标注。**自 1.0.0 起按[语义化版本](https://semver.org/lang/zh-CN/)承诺：1.x 内不会弄坏已保存的配置和既有用法。**
 
 安装只要一行：`dsh plugin --profile <你的 profile> add dsh-submodel`
 
@@ -32,7 +32,7 @@
 [![ci](https://github.com/angel291592/dsh-submodel/actions/workflows/ci.yml/badge.svg)](https://github.com/angel291592/dsh-submodel/actions/workflows/ci.yml)
 [![Awesome DSH Plugin](https://awesome-dsh-plugin.com/badge.svg)](https://awesome-dsh-plugin.com/p/angel291592/dsh-submodel/)
 
-**当前版本 1.0.2** · 本版：派活被拒时带出宿主真实原因，`reasoning_effort` 的 `default` 按未指定处理 · [完整变更](CHANGELOG.md)
+**当前版本 1.1.0** · 本版：派出去的子代理名字里带上模型标签（如 `gather-logs-flash`），列表里一眼看出是哪个模型在干活 · [完整变更](CHANGELOG.md)
 
 **中文** | [English](README.en.md)
 
@@ -187,6 +187,8 @@ DSH 原生 `subagent` 默认只允许子代理沿用父会话的路由；要让�
   调用未点名 `reasoning_effort` 时，用该模型在两组列表里配置的默认档位（未配置则由模型决定）。
   经 `ctx.tools.execute` 发起真正的原生调用，宿主的 allowlist / 预检 / 权限照旧生效。
   启动成功时原样返回 `{kind: 'activation', name}`。`name` 可用于查看或发信。结果由宿主在子任务结束后通知。
+  子代理的 `name` 由插件拼成 `<你给的名字或 agent-N>-<模型标签>`（如 `gather-logs-flash`、`agent-2-opus`），
+  因此在子代理列表里一眼能看出这次是哪个模型在干活；不传 `name` 时序号由插件自己发，自动名被占用时会换下一个序号重试。
   不确定有哪些已授权路由时先调 `list_subagent_models`。
 
 两个典型用法：
@@ -304,7 +306,7 @@ node tests/unit/public-profile-smoke.mjs        # 干净用户配置的确定性
 
 | 检查 | 结果 |
 |---|---|
-| fixture | **154** 条断言，`failed: 0` |
+| fixture | **158** 条断言，`failed: 0` |
 | Python 驱动 | **7** 个用例 `OK` |
 | 公共 profile 冒烟 | **8** 条断言，`failed: 0` |
 

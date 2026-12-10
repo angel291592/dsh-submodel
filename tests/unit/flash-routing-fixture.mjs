@@ -682,6 +682,27 @@ await check('buildNestedCall: toolSet 仅在存在时透传', () => {
   const without = delegation.buildNestedCall({ callId: 'C1', signal: 's', agent: 'a' }, {});
   assert(!('toolSet' in without), '没有 toolSet 时不得凭空造一个');
 });
+await check('modelTag: 从模型 id 压出可写进名字的短标签', () => {
+  assertEqual(policy.modelTag({ model: 'example-v4-flash' }), 'flash');
+  assertEqual(policy.modelTag({ model: 'claude-opus-5-5' }), 'opus');
+  assertEqual(policy.modelTag({ model: 'gpt-6.2-sol' }), 'sol');
+  assertEqual(policy.modelTag({ model: 'glm-4.6' }), 'glm');
+  assertEqual(policy.modelTag({ model: '' }), 'inherit', '路由未知时要说明是继承');
+  assertEqual(policy.modelTag({}), 'inherit');
+  const numeric = policy.modelTag({ model: '360-flash' });
+  assert(/^[a-z]/u.test(numeric), `标签必须以字母开头，实际 ${numeric}`);
+});
+await check('childDisplayName: 调用方给了名字就追加标签，没给就用序号补位', () => {
+  assertEqual(policy.childDisplayName({ name: 'gather-logs', tag: 'flash', seq: 1 }), 'gather-logs-flash');
+  assertEqual(policy.childDisplayName({ tag: 'flash', seq: 2 }), 'agent-2-flash', '没有名字时用序号，不依赖宿主的 agent-N');
+  assertEqual(policy.childDisplayName({ name: 'gather-logs-flash', tag: 'flash' }), 'gather-logs-flash', '已经带标签时不重复追加');
+  assertEqual(policy.childDisplayName({ name: 'lead', tag: 'opus' }), 'agent-lead-opus', 'lead 是根代理保留名');
+  assertEqual(policy.childDisplayName({ name: 'Gather Logs!!', tag: 'opus' }), 'gather-logs-opus', '大写与非法字符要归一');
+  assertEqual(policy.childDisplayName({ name: '9lives', tag: 'pro' }), 'agent-9lives-pro', '必须以字母开头');
+  const long = policy.childDisplayName({ name: 'a'.repeat(40), tag: 'flash' });
+  assert(long.length <= 32, `名字不得超过 32 字符，实际 ${long.length}`);
+  assert(long.endsWith('-flash'), '长名字必须保留标签');
+});
 await check('resultOfNestedCall: 按 callId 取 result', () => {
   const result = { isError: false, value: { kind: 'activation', name: 'child-1' } };
   const batch = { results: [{ callId: 'C1:delegate', result }], additionalContexts: [], concluded: false };
@@ -849,6 +870,94 @@ await check('createDelegateTool: 成功时只返回 result.value 并转移延迟
   assertEqual(value, { kind: 'activation', name: 'child-1' }, '成功只返回 result.value');
   assertEqual(deferred, ['ctx-1'], 'additionalContexts 必须转移到 deferContext');
   assert(concluded === true, 'concludesTurn 为 true 才调用 concludeTurn');
+});
+await check('createDelegateTool: 子代名字带模型标签，列表里能看出是哪个模型在干活', async () => {
+  const names = [];
+  const ctx = {
+    tools: {
+      execute: async (input) => {
+        names.push(JSON.parse(input.calls[0].arguments).name);
+        return {
+          results: [{ callId: 'C1:delegate', result: { isError: false, value: { kind: 'activation', name: 'child-1' } } }],
+          additionalContexts: [],
+          concluded: false,
+        };
+      },
+    },
+  };
+  const nativeDefinition = {
+    parameters: structuredClone(NATIVE_SUBAGENT_PARAMETERS),
+    output: { schema: { type: 'object' }, render: () => [{ type: 'text', text: 'x' }] },
+  };
+  const tool = delegation.createDelegateTool({ ctx, nativeDefinition, executor: EXECUTOR, logger: { info() {} } });
+  const makeExec = () => ({
+    callId: 'C1',
+    signal: undefined,
+    agent: {
+      id: 'a',
+      options: { model: 'example-main' },
+      session: rootSession(() => ({ id: 's1', config: { provider: 'fixture-main', model: 'example-main' } })),
+    },
+    deferContext() {},
+    concludeTurn() {},
+  });
+  await tool.execute({ prompt: 'x' }, makeExec());
+  await tool.execute({ prompt: 'x' }, makeExec());
+  await tool.execute({ prompt: 'x', name: 'gather-logs' }, makeExec());
+  assertEqual(names, ['agent-1-flash', 'agent-2-flash', 'gather-logs-flash'],
+    '名字必须带执行路由的模型标签，且序号自增不撞名');
+});
+await check('createDelegateTool: 自动名撞名时换序号重试，调用方给的名字撞名则照常失败', async () => {
+  const names = [];
+  const takenResponse = (name) => ({
+    results: [{
+      callId: 'C1:delegate',
+      result: { isError: true, content: [{ type: 'text', text: `agent name "${name}" is already used by another subagent you created; choose another name` }] },
+    }],
+  });
+  const okResponse = {
+    results: [{ callId: 'C1:delegate', result: { isError: false, value: { kind: 'activation', name: 'child-1' } } }],
+  };
+  const nativeDefinition = {
+    parameters: structuredClone(NATIVE_SUBAGENT_PARAMETERS),
+    output: { schema: { type: 'object' }, render: () => [{ type: 'text', text: 'x' }] },
+  };
+  const makeExec = () => ({
+    callId: 'C1',
+    signal: undefined,
+    agent: {
+      id: 'a',
+      options: { model: 'example-main' },
+      session: rootSession(() => ({ id: 's1', config: { provider: 'fixture-main', model: 'example-main' } })),
+    },
+    deferContext() {},
+    concludeTurn() {},
+  });
+
+  // 自动名：第一次撞名，第二次换序号成功。
+  const retryingTool = delegation.createDelegateTool({
+    ctx: { tools: { execute: async (input) => {
+      const asked = JSON.parse(input.calls[0].arguments).name;
+      names.push(asked);
+      return names.length === 1 ? takenResponse(asked) : okResponse;
+    } } },
+    nativeDefinition, executor: EXECUTOR, logger: { info() {} },
+  });
+  const value = await retryingTool.execute({ prompt: 'x' }, makeExec());
+  assertEqual(value, { kind: 'activation', name: 'child-1' }, '重试成功要正常返回');
+  assertEqual(names, ['agent-1-flash', 'agent-2-flash'], '撞名后要换下一个序号，名字仍带标签');
+
+  // 调用方自己给的名字撞名：不重试（换了序号也不会变），必须报错让他改名。
+  const strictTool = delegation.createDelegateTool({
+    ctx: { tools: { execute: async (input) => takenResponse(JSON.parse(input.calls[0].arguments).name) } },
+    nativeDefinition, executor: EXECUTOR, logger: { info() {} },
+  });
+  let threw = false;
+  try { await strictTool.execute({ prompt: 'x', name: 'gather-logs' }, makeExec()); } catch (error) {
+    threw = true;
+    assert(String(error.message).includes('already used'), '必须带出宿主原文，别只说“拒绝”');
+  }
+  assert(threw === true, '调用方指定的名字撞名时不得静默重试');
 });
 await check('createDelegateTool: 子代调用被拒绝（只有顶层可用）', async () => {
   const tool = delegation.createDelegateTool({

@@ -2,6 +2,32 @@
 
 本包是作者自建路由插件策略层的公版化产物；公开名定为 `dsh-submodel`。
 
+## 1.1.0（2026-12-10）
+
+**子代理名字里带上模型标签：列表里一眼看得出是哪个模型在干活。** 只改 `lib/policy.js`、`lib/delegation.js` 与文档，保存格式与配置项不变，派活路由行为不变（按语义化版本，新增能力走 minor）。
+
+### 变更
+
+- **子代 `name` 拼成 `<调用方给的名字或 agent-N>-<模型标签>`**，例如 `gather-logs-flash`、`agent-2-opus`。标签从该次子代实际路由的模型 id 推出：优先取档位词（`flash`/`pro`/`opus`/`sol`…），否则退回首段家族名（`glm-4.6` → `glm`），路由未知时为 `inherit`。
+- **不传 `name` 时由插件自己发序号**（`agent-1-…`、`agent-2-…`），不与宿主的 `agent-N` 计数混用；自动名被占用时换下一个序号重试（最多两次）。调用方自己给的名字撞名时不重试——换了序号也还是同一个名字，照常把宿主的原文报出来。
+- `delegate_task` 的 `name` 参数说明改写：原文那句「省略时默认 agent-1、agent-2」已不成立，现在会追加模型标签、自动名形如 `agent-<n>-<模型>`。
+- README 中英「`delegate_task`」一节补一句命名规则；首屏版本条与断言数同步到本版。
+
+### 为什么
+
+子代理列表只显示名字。派给便宜模型的活和主脑自己的活，在列表里长得一模一样——用户看不出「它在干活」，也看不出这次省在哪儿。把模型标签钉进名字是最低成本的可见化：不新增界面、不改路由、不占 token。
+
+### 验证
+
+- `node tests/unit/flash-routing-fixture.mjs ./lib` → **158** 条断言，`failed: 0`（新增 4 条：`modelTag` 的档位词/家族名/未知路由、`childDisplayName` 的追加与去重/序号补位/保留名/非法字符/32 字符上限、`createDelegateTool` 实际发出去的 `name` 带标签且序号自增、自动名撞名重试与调用方给定名撞名不重试）
+- `python -m unittest discover -s tests/unit` → **7** 个用例 `OK`
+- `node tests/unit/public-profile-smoke.mjs` → **8** 条断言，`failed: 0`
+- 真实宿主验证命名的格式约束（在作者本机运行中的 DSH 里直接起子代理，非 mock）：
+  - `name: "probe-flash-1"` → 启动成功；
+  - `name: "agent-1-flash"`（即本版自动名形状）→ 启动成功；
+  - 同一个名字再起一次 → 宿主拒绝并回 `agent name "agent-1-flash" is already used by another subagent you created; choose another name`，这就是本版加「撞名换序号重试」的直接依据。
+  - 未做到的：没有在隔离实例里跑一次端到端真实派活来肉眼确认列表显示（需要独立 profile + 真实模型调用）；本版对新名称只依赖上面的格式验证与 fixture 的契约断言。
+
 ## 1.0.2（2026-12-09）
 
 **修「派活被拒却看不出原因」：把宿主的真实理由带出来，并认下“填空式”档位写法。** 只改 `lib/policy.js` 与 `lib/delegation.js`，保存格式与配置项不变。
