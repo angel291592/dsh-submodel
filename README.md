@@ -32,6 +32,8 @@
 [![ci](https://github.com/angel291592/dsh-submodel/actions/workflows/ci.yml/badge.svg)](https://github.com/angel291592/dsh-submodel/actions/workflows/ci.yml)
 [![Awesome DSH Plugin](https://awesome-dsh-plugin.com/badge.svg)](https://awesome-dsh-plugin.com/p/angel291592/dsh-submodel/)
 
+**当前版本 1.0.2** · 本版：派活被拒时带出宿主真实原因，`reasoning_effort` 的 `default` 按未指定处理 · [完整变更](CHANGELOG.md)
+
 **中文** | [English](README.en.md)
 
 在 **插件 → 派活模型设置** 中给性价比模型和专家模型分别排序，也可以给每个模型写一句用途备注；列表会标出每个模型所属渠道。主模型可以按任务选择起点；启用自动换模型后，符合条件的失败会从所选位置往下尝试。DSH 管理模型渠道、凭据和子代理选模权限。

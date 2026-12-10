@@ -32,6 +32,8 @@ One-line install: `dsh plugin --profile <your-profile> add dsh-submodel`
 [![ci](https://github.com/angel291592/dsh-submodel/actions/workflows/ci.yml/badge.svg)](https://github.com/angel291592/dsh-submodel/actions/workflows/ci.yml)
 [![Awesome DSH Plugin](https://awesome-dsh-plugin.com/badge.svg)](https://awesome-dsh-plugin.com/p/angel291592/dsh-submodel/)
 
+**Current release 1.0.2** · this version: a refused delegation now carries the host's own reason, and `default` reasoning effort is treated as unspecified · [full changelog](CHANGELOG.md)
+
 [中文](README.md) | **English**
 
 Open **Plugins → Subagent model settings** to order the cost-effective and expert model groups and add a note about what each model is good for; the list shows each model's channel. The main model can choose where to start. With automatic switching enabled, eligible failures move forward from that choice. DSH manages providers, credentials, and model permissions.
