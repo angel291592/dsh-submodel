@@ -32,7 +32,7 @@ One-line install: `dsh plugin --profile <your-profile> add dsh-submodel`
 [![ci](https://github.com/angel291592/dsh-submodel/actions/workflows/ci.yml/badge.svg)](https://github.com/angel291592/dsh-submodel/actions/workflows/ci.yml)
 [![Awesome DSH Plugin](https://awesome-dsh-plugin.com/badge.svg)](https://awesome-dsh-plugin.com/p/angel291592/dsh-submodel/)
 
-**Current release 1.1.0** · this version: a delegated subagent's name now carries the model tag (for example `gather-logs-flash`), so the subagent list shows which model is doing the work · [full changelog](CHANGELOG.md)
+**Current release 1.1.1** · this version: a subagent's name is now `model + channel` (for example `deepseek-v4-1-flash-opencode-go2`), so the grey line in the subagent list shows the route directly · [full changelog](CHANGELOG.md)
 
 [中文](README.md) | **English**
 
@@ -200,9 +200,12 @@ Built-in behaviour:
   groups applies; unset leaves it to the model. It goes through `ctx.tools.execute` and raises a real native call, so the host's
   allowlist, preflight, and permissions still apply. On success it returns the native receipt `{kind: 'activation', name}`.
   Use the name to look up or message the subagent. The runtime delivers a separate completion notice.
-  The child's `name` is composed as `<your name or agent-N>-<model tag>` (for example `gather-logs-flash`,
-  `agent-2-opus`), so the subagent list shows which model is doing the work at a glance; without a `name` the
-  plugin numbers it itself and retries with the next number when a generated name is already taken.
+  The child's `name` is composed by the plugin from **model + channel** (for example
+  `deepseek-v4-1-flash-opencode-go2`; dots, spaces, and parentheses are normalised to hyphens), so the grey
+  line in the subagent list shows which model and which channel are doing the work. `delegate_task` no longer
+  accepts a caller-supplied name — the title already says what the task is, so that line carries routing
+  information instead. When the name would exceed the host's 32-character limit or collide, the plugin shortens
+  it and retries with a numeric suffix.
   Call `list_subagent_models` first if you are unsure which routes are authorized.
 
 Two typical calls:

@@ -32,7 +32,7 @@
 [![ci](https://github.com/angel291592/dsh-submodel/actions/workflows/ci.yml/badge.svg)](https://github.com/angel291592/dsh-submodel/actions/workflows/ci.yml)
 [![Awesome DSH Plugin](https://awesome-dsh-plugin.com/badge.svg)](https://awesome-dsh-plugin.com/p/angel291592/dsh-submodel/)
 
-**当前版本 1.1.0** · 本版：派出去的子代理名字里带上模型标签（如 `gather-logs-flash`），列表里一眼看出是哪个模型在干活 · [完整变更](CHANGELOG.md)
+**当前版本 1.1.1** · 本版：子代理名字改成「模型 + 渠道」（如 `deepseek-v4-1-flash-opencode-go2`），列表灰字里直接看出路由 · [完整变更](CHANGELOG.md)
 
 **中文** | [English](README.en.md)
 
@@ -187,8 +187,9 @@ DSH 原生 `subagent` 默认只允许子代理沿用父会话的路由；要让�
   调用未点名 `reasoning_effort` 时，用该模型在两组列表里配置的默认档位（未配置则由模型决定）。
   经 `ctx.tools.execute` 发起真正的原生调用，宿主的 allowlist / 预检 / 权限照旧生效。
   启动成功时原样返回 `{kind: 'activation', name}`。`name` 可用于查看或发信。结果由宿主在子任务结束后通知。
-  子代理的 `name` 由插件拼成 `<你给的名字或 agent-N>-<模型标签>`（如 `gather-logs-flash`、`agent-2-opus`），
-  因此在子代理列表里一眼能看出这次是哪个模型在干活；不传 `name` 时序号由插件自己发，自动名被占用时会换下一个序号重试。
+  子代理的 `name` 由插件按**模型 + 渠道**拼成（例如 `deepseek-v4-1-flash-opencode-go2`；点号、空格、括号都会归一成连字符），
+  所以子代理列表的灰色小字里直接看得出是哪个模型、走的哪条渠道。`delegate_task` 不再接受调用方指定名字——
+  标题已经说明了这次在干什么，那行留给路由信息；名字超出宿主 32 位上限或撞名时，自动让位并追加序号重试。
   不确定有哪些已授权路由时先调 `list_subagent_models`。
 
 两个典型用法：

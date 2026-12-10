@@ -682,26 +682,32 @@ await check('buildNestedCall: toolSet 仅在存在时透传', () => {
   const without = delegation.buildNestedCall({ callId: 'C1', signal: 's', agent: 'a' }, {});
   assert(!('toolSet' in without), '没有 toolSet 时不得凭空造一个');
 });
-await check('modelTag: 从模型 id 压出可写进名字的短标签', () => {
-  assertEqual(policy.modelTag({ model: 'example-v4-flash' }), 'flash');
-  assertEqual(policy.modelTag({ model: 'claude-opus-5-5' }), 'opus');
-  assertEqual(policy.modelTag({ model: 'gpt-6.2-sol' }), 'sol');
-  assertEqual(policy.modelTag({ model: 'glm-4.6' }), 'glm');
-  assertEqual(policy.modelTag({ model: '' }), 'inherit', '路由未知时要说明是继承');
-  assertEqual(policy.modelTag({}), 'inherit');
-  const numeric = policy.modelTag({ model: '360-flash' });
-  assert(/^[a-z]/u.test(numeric), `标签必须以字母开头，实际 ${numeric}`);
-});
-await check('childDisplayName: 调用方给了名字就追加标签，没给就用序号补位', () => {
-  assertEqual(policy.childDisplayName({ name: 'gather-logs', tag: 'flash', seq: 1 }), 'gather-logs-flash');
-  assertEqual(policy.childDisplayName({ tag: 'flash', seq: 2 }), 'agent-2-flash', '没有名字时用序号，不依赖宿主的 agent-N');
-  assertEqual(policy.childDisplayName({ name: 'gather-logs-flash', tag: 'flash' }), 'gather-logs-flash', '已经带标签时不重复追加');
-  assertEqual(policy.childDisplayName({ name: 'lead', tag: 'opus' }), 'agent-lead-opus', 'lead 是根代理保留名');
-  assertEqual(policy.childDisplayName({ name: 'Gather Logs!!', tag: 'opus' }), 'gather-logs-opus', '大写与非法字符要归一');
-  assertEqual(policy.childDisplayName({ name: '9lives', tag: 'pro' }), 'agent-9lives-pro', '必须以字母开头');
-  const long = policy.childDisplayName({ name: 'a'.repeat(40), tag: 'flash' });
+await check('childDisplayName: 名字就是「模型 + 渠道」，放不下时依次让位', () => {
+  // 1) 全名 + 全渠道刚好 32 位（当前实际用到的组合）。
+  assertEqual(policy.childDisplayName({ provider: 'opencode-go2', model: 'deepseek-v4.1-flash' }),
+    'deepseek-v4-1-flash-opencode-go2');
+  // 2) 放不下时先把渠道压成末段（opencode-go2 → go2）。
+  assertEqual(policy.childDisplayName({ provider: 'opencode-go2', model: 'deepseek-v4.1-flash-thinking' }),
+    'deepseek-v4-1-flash-thinking-go2');
+  // 3) 还放不下就截短模型，但必须保住渠道末段。
+  const long = policy.childDisplayName({ provider: 'opencode-go2', model: 'deepseek-v4.1-flash-thinking-extended' });
   assert(long.length <= 32, `名字不得超过 32 字符，实际 ${long.length}`);
-  assert(long.endsWith('-flash'), '长名字必须保留标签');
+  assert(long.endsWith('-go2'), `必须保住渠道末段，实际 ${long}`);
+  // 4) 重试序号追加在末尾，且仍在 32 位内。
+  const retry = policy.childDisplayName({ provider: 'opencode-go2', model: 'deepseek-v4.1-flash', attempt: 2 });
+  assert(retry.endsWith('-2'), `重试要追加序号，实际 ${retry}`);
+  assert(retry.length <= 32, `重试名字也不得超长，实际 ${retry.length}`);
+  // 5) 路由信息缺失时的兜底。
+  assertEqual(policy.childDisplayName({ provider: 'p', model: '' }), 'p');
+  assertEqual(policy.childDisplayName({ provider: '', model: 'm' }), 'm');
+  assertEqual(policy.childDisplayName({}), 'agent-1');
+  assertEqual(policy.childDisplayName({ attempt: 1 }), 'agent-2');
+  // 6) 数字开头、中文与括号都要归一成宿主允许的形状。
+  const numeric = policy.childDisplayName({ provider: 'p', model: '360-flash' });
+  assert(/^[a-z]/u.test(numeric), `必须以字母开头，实际 ${numeric}`);
+  assertEqual(policy.childDisplayName({ provider: 'a_b', model: 'x (y)' }), 'x-y-a-b');
+  // 7) lead 是根代理保留名。
+  assertEqual(policy.childDisplayName({ provider: '', model: 'lead' }), 'agent-lead');
 });
 await check('resultOfNestedCall: 按 callId 取 result', () => {
   const result = { isError: false, value: { kind: 'activation', name: 'child-1' } };
@@ -871,8 +877,9 @@ await check('createDelegateTool: 成功时只返回 result.value 并转移延迟
   assertEqual(deferred, ['ctx-1'], 'additionalContexts 必须转移到 deferContext');
   assert(concluded === true, 'concludesTurn 为 true 才调用 concludeTurn');
 });
-await check('createDelegateTool: 子代名字带模型标签，列表里能看出是哪个模型在干活', async () => {
+await check('createDelegateTool: 子代名字由「模型 + 渠道」拼成，不再用调用方给的名字', async () => {
   const names = [];
+  const schemas = [];
   const ctx = {
     tools: {
       execute: async (input) => {
@@ -890,6 +897,7 @@ await check('createDelegateTool: 子代名字带模型标签，列表里能看�
     output: { schema: { type: 'object' }, render: () => [{ type: 'text', text: 'x' }] },
   };
   const tool = delegation.createDelegateTool({ ctx, nativeDefinition, executor: EXECUTOR, logger: { info() {} } });
+  schemas.push(tool.parameters);
   const makeExec = () => ({
     callId: 'C1',
     signal: undefined,
@@ -902,12 +910,14 @@ await check('createDelegateTool: 子代名字带模型标签，列表里能看�
     concludeTurn() {},
   });
   await tool.execute({ prompt: 'x' }, makeExec());
-  await tool.execute({ prompt: 'x' }, makeExec());
+  // 即使调用方强行传 name，显示名也仍然只由路由决定。
   await tool.execute({ prompt: 'x', name: 'gather-logs' }, makeExec());
-  assertEqual(names, ['agent-1-flash', 'agent-2-flash', 'gather-logs-flash'],
-    '名字必须带执行路由的模型标签，且序号自增不撞名');
+  const expected = policy.childDisplayName({ provider: EXECUTOR.provider, model: EXECUTOR.model });
+  assertEqual(names, [expected, expected], '名字必须由执行路由的模型+渠道决定');
+  assert(!Object.hasOwn(tool.parameters.properties, 'name'),
+    '对外 schema 不应再暴露 name 参数（名字由插件决定）');
 });
-await check('createDelegateTool: 自动名撞名时换序号重试，调用方给的名字撞名则照常失败', async () => {
+await check('createDelegateTool: 撞名就换序号重试，用尽次数后把宿主原文抛出来', async () => {
   const names = [];
   const takenResponse = (name) => ({
     results: [{
@@ -933,8 +943,9 @@ await check('createDelegateTool: 自动名撞名时换序号重试，调用方�
     deferContext() {},
     concludeTurn() {},
   });
+  const base = policy.childDisplayName({ provider: EXECUTOR.provider, model: EXECUTOR.model });
 
-  // 自动名：第一次撞名，第二次换序号成功。
+  // 第一次撞名，第二次换序号成功。
   const retryingTool = delegation.createDelegateTool({
     ctx: { tools: { execute: async (input) => {
       const asked = JSON.parse(input.calls[0].arguments).name;
@@ -945,19 +956,22 @@ await check('createDelegateTool: 自动名撞名时换序号重试，调用方�
   });
   const value = await retryingTool.execute({ prompt: 'x' }, makeExec());
   assertEqual(value, { kind: 'activation', name: 'child-1' }, '重试成功要正常返回');
-  assertEqual(names, ['agent-1-flash', 'agent-2-flash'], '撞名后要换下一个序号，名字仍带标签');
+  assertEqual(names.length, 2, '撞名后要重试一次');
+  assertEqual(names[0], base, '首次用基础名');
+  assertEqual(names[1], policy.childDisplayName({ provider: EXECUTOR.provider, model: EXECUTOR.model, attempt: 1 }),
+    '重试要追加序号');
 
-  // 调用方自己给的名字撞名：不重试（换了序号也不会变），必须报错让他改名。
-  const strictTool = delegation.createDelegateTool({
+  // 一直撞名：重试用尽后必须把宿主原文报出来，不能只说“拒绝”。
+  const stuckTool = delegation.createDelegateTool({
     ctx: { tools: { execute: async (input) => takenResponse(JSON.parse(input.calls[0].arguments).name) } },
     nativeDefinition, executor: EXECUTOR, logger: { info() {} },
   });
   let threw = false;
-  try { await strictTool.execute({ prompt: 'x', name: 'gather-logs' }, makeExec()); } catch (error) {
+  try { await stuckTool.execute({ prompt: 'x' }, makeExec()); } catch (error) {
     threw = true;
-    assert(String(error.message).includes('already used'), '必须带出宿主原文，别只说“拒绝”');
+    assert(String(error.message).includes('already used'), '必须带出宿主原文');
   }
-  assert(threw === true, '调用方指定的名字撞名时不得静默重试');
+  assert(threw === true, '用尽重试次数后必须报错，不得静默成功');
 });
 await check('createDelegateTool: 子代调用被拒绝（只有顶层可用）', async () => {
   const tool = delegation.createDelegateTool({
