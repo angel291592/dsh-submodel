@@ -19,6 +19,7 @@ window.__ModuleLoader__.load({
         readOnly: 'These settings are read-only.', loadFailed: 'Could not load settings.', retry: 'Try again',
         reconnect: 'Connection refreshed. This draft was written on the previous connection — review it before saving.',
         saving: 'Saving…', saved: 'Saved. New conversations will use these settings.',
+        grantFailed: 'Model added, but allowing it for subagents did not go through. It is already allowed the next time this page loads; you can also allow it under Plugins → Subagent.',
         offline: 'Not connected to the background service. Reconnecting…',
         pending: 'Unsaved changes', saveFailed: 'Could not save settings. Try again.', transport: 'Connection lost. Please try again.',
         invalid: 'Some numbers are out of range. Fix the highlighted fields, then save.',
@@ -73,6 +74,7 @@ window.__ModuleLoader__.load({
         readOnly: '当前配置只读', loadFailed: '无法加载设置。', retry: '重试',
         reconnect: '连接已刷新。这份草稿是在上一段连接上写的，请先核对再保存。',
         saving: '正在保存…', saved: '已保存。新会话使用此配置',
+        grantFailed: '模型已加入，但自动授权这次没写成功。下次打开本页会自动补；也可以到「插件 → 子代理」允许它。',
         offline: '与后台的连接已断开，正在重新连接…',
         pending: '有未保存的修改', saveFailed: '保存失败。请重试', transport: '连接失败。请重试。',
         invalid: '有数值超出允许范围，请按提示修改后再保存。',
@@ -276,6 +278,7 @@ window.__ModuleLoader__.load({
     const statusTones = {
       saved: 'success', pending: 'attention', review: 'attention', reviewOverlap: 'warning', conflict: 'warning',
       reconnect: 'warning', offline: 'warning', saveFailed: 'danger', invalid: 'danger', transport: 'danger', loadFailed: 'danger',
+      grantFailed: 'danger',
     };
     const invalidNumber = (field, raw) => {
       const [minimum, maximum] = watchdogLimits[field];
@@ -355,7 +358,7 @@ window.__ModuleLoader__.load({
           ...options.map(option => element('option', { key: option.id, value: option.id }, option.name))));
     }
 
-    function OrderedModels({ group, rows, update, models, catalog, catalogStatus, allowed, translate }) {
+    function OrderedModels({ group, rows, update, models, catalog, catalogStatus, allowed, grant, translate }) {
       const title = translate(group);
       const executor = group === 'executors';
       const groupRef = useRef(null);
@@ -404,10 +407,15 @@ window.__ModuleLoader__.load({
         })) : element('p', { className: 'submodel-empty', 'data-tone': executor ? 'warning' : undefined },
           translate(executor ? 'emptyExecutors' : 'emptyExperts')),
         element(PickModel, { label: translate(executor ? 'addExecutor' : 'addExpert'), placeholder, rows: available,
-          onPick: model => update([...rows, { ...pair(model), note: '', reasoningEffort: '' }]) }));
+          // Picking a model IS the authorization: allow it for subagents at the same moment,
+          // so the user never has to repeat the same choice under Plugins → Subagent.
+          onPick: model => {
+            update([...rows, { ...pair(model), note: '', reasoningEffort: '' }]);
+            void grant([model]);
+          } }));
     }
 
-    function ModelFields({ settings, legacyLists, change, models, catalog, catalogStatus, reloadCatalog, allowed, translate }) {
+    function ModelFields({ settings, legacyLists, change, models, catalog, catalogStatus, reloadCatalog, allowed, grant, translate }) {
       const groups = importedGroups(settings);
       return element('section', { className: 'submodel-section', 'aria-label': translate('models') },
         element('div', { className: 'submodel-section-head' }, element('h4', null, translate('models')),
@@ -423,7 +431,7 @@ window.__ModuleLoader__.load({
             button(translate('retryCatalog'), reloadCatalog)) : null,
         legacyLists ? element('p', { className: 'submodel-callout', 'data-tone': 'warning' }, translate('legacyLists')) : null,
         ...['executors', 'experts'].map(group => element(OrderedModels, { key: group, group, rows: groups[group],
-          update: rows => change('modelGroups', { ...groups, [group]: rows }), models, catalog, catalogStatus, allowed, translate })));
+          update: rows => change('modelGroups', { ...groups, [group]: rows }), models, catalog, catalogStatus, allowed, grant, translate })));
     }
 
     /** The page's focal point: what the saved draft does right now, and what is still missing. */
@@ -570,6 +578,43 @@ window.__ModuleLoader__.load({
         const catalog = new Map(models.map(model => [keyOf(model), model]));
         const allowed = isReady(authorization)
           ? new Set((authorization.value.enabled ? authorization.value.allowedModels ?? [] : []).map(keyOf)) : undefined;
+        // Selecting a model IS the authorization. The host's subagent allowlist is written at the
+        // same moment a model is added, again after a save for the saved set, and once when this
+        // page opens for routes chosen before automatic authorization existed. A refused write
+        // keeps the warning chip visible instead of pretending the model can be delegated to.
+        const grantedSignature = useRef('');
+        async function grant(rows) {
+          const wanted = unique(rows.filter(hasPair).map(pair));
+          if (wanted.length === 0 || typeof authForm?.mutate !== 'function') return false;
+          for (let attempt = 0; attempt < 2; attempt += 1) {
+            const current = authSource.read();
+            if (!isReady(current) || !current.writable) return false;
+            const value = current.value ?? {};
+            const existing = Array.isArray(value.allowedModels) ? value.allowedModels.filter(hasPair).map(pair) : [];
+            const missing = wanted.filter(row => !existing.some(item => keyOf(item) === keyOf(row)));
+            if (missing.length === 0 && value.enabled === true) return true;
+            const operations = [{ op: 'set', path: ['allowedModels'], value: [...existing, ...missing] }];
+            // An allowlist is inert while model selection is off, so enable it in the same write;
+            // otherwise the authorization would look done and still be ignored.
+            if (value.enabled !== true) operations.push({ op: 'set', path: ['enabled'], value: true });
+            try {
+              if (await authForm.mutate(operations, current.revision)) return true;
+            } catch { /* Retry once with a freshly read revision, then let the chip report it. */ }
+          }
+          return false;
+        }
+        // Repair routes chosen before this existed: opening the page once is enough, and the same
+        // pair of revisions is never attempted again.
+        useEffect(() => {
+          if (!isReady(saved) || !isReady(authorization) || !saved.writable) return;
+          const signature = `${saved.revision}:${authorization.revision}`;
+          if (grantedSignature.current === signature) return;
+          grantedSignature.current = signature;
+          const groups = importedGroups(saved.value);
+          void grant([...groups.executors, ...groups.experts]).then(granted => {
+            if (granted === false && active.current) setFeedback('grantFailed');
+          });
+        }, [saved, authorization]);
         const reload = () => globalThis.location.reload();
         const reloadCatalog = () => setCatalogAttempt(previous => previous + 1);
         const changed = draft !== null && Object.keys(draft.changes).length > 0;
@@ -641,6 +686,12 @@ window.__ModuleLoader__.load({
             if (success && isReady(after) && operations.every(op => equal(after.value[op.path[0]], op.value))) {
               setDraft(null);
               setFeedback('saved');
+              // The saved set is what the next delegation actually uses, so allow all of it too;
+              // this also repairs a save made before automatic authorization existed.
+              const savedGroups = importedGroups(after.value);
+              void grant([...savedGroups.executors, ...savedGroups.experts]).then(granted => {
+                if (granted === false && active.current) setFeedback('grantFailed');
+              });
             } else if (after.revision !== draft.revision) setFeedback('conflict');
             else setFeedback(mirrorSource.read().error ? 'transport' : 'saveFailed');
           } catch {
@@ -684,7 +735,7 @@ window.__ModuleLoader__.load({
                 issues: readinessOf({ groups, catalog, catalogStatus: catalogState.status, allowed }) }),
               element(ModelFields, { settings, legacyLists: !saved.value.modelGroups?.executors &&
                 (saved.value.fallbacks?.length > 0 || saved.value.watchdog?.mode === 'retry'),
-                change: edit, models: availableModels, catalog, catalogStatus: catalogState.status, reloadCatalog, allowed, translate }),
+                change: edit, models: availableModels, catalog, catalogStatus: catalogState.status, reloadCatalog, allowed, grant, translate }),
               element(MonitoringFields, { value: settings.watchdog, grouped: Boolean(settings.modelGroups?.executors), change: edit, translate })),
             element('div', { className: 'submodel-savebar',
               'data-pinned': changed || saving || isStale || banner !== '' || feedback !== '' ? '' : undefined },

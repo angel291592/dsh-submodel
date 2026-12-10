@@ -545,6 +545,61 @@ await check('resolveDelegationArgs: 输入不被修改（Frozen input 不变）'
   assert(r.args !== original, '必须返回派生对象，不是同一个引用');
 });
 
+// ── 3b. 允许集合：显式点名能落到哪些模型上 ────────────────────────────────────
+await check('configuredRouteKeys: 两组列表生效，economyRoutes 不算可点名', () => {
+  const keys = policy.configuredRouteKeys({
+    modelGroups: {
+      executors: [{ provider: 'p1', model: 'm1' }],
+      experts: [{ provider: 'p2', model: 'm2' }],
+    },
+    executor: { provider: 'ignored', model: 'ignored' },
+    experts: [{ provider: 'ignored', model: 'ignored' }],
+    economyRoutes: [{ provider: 'p3', model: 'm3' }],
+  });
+  assert(keys.has(policy.routeKey({ provider: 'p1', model: 'm1' })), '执行组必须可点名');
+  assert(keys.has(policy.routeKey({ provider: 'p2', model: 'm2' })), '专家组必须可点名');
+  assert(!keys.has(policy.routeKey({ provider: 'ignored', model: 'ignored' })), '两组生效时旧 executor/experts 不再参与');
+  assert(!keys.has(policy.routeKey({ provider: 'p3', model: 'm3' })), 'economyRoutes 只判定 Flash 模式，不是派活列表');
+  assertEqual(keys.size, 2);
+});
+await check('configuredRouteKeys: legacy（undefined 或字符串 legacy）回退 executor + experts', () => {
+  for (const modelGroups of [undefined, 'legacy']) {
+    const keys = policy.configuredRouteKeys({
+      modelGroups,
+      executor: EXECUTOR,
+      experts: [{ provider: 'fixture-expert', model: 'example-opus' }],
+    });
+    assert(keys.has(policy.routeKey(EXECUTOR)), `modelGroups=${String(modelGroups)} 时执行路由必须可点名`);
+    assert(keys.has(policy.routeKey({ provider: 'fixture-expert', model: 'example-opus' })), 'legacy 专家组必须可点名');
+    assertEqual(keys.size, 2);
+  }
+});
+await check('configuredRouteKeys: fallbacks[].alternatives 纳入允许集合（看护改派用）', () => {
+  const fallback = { provider: 'fixture-fallback', model: 'example-backup' };
+  const keys = policy.configuredRouteKeys({
+    modelGroups: { executors: [{ provider: 'p1', model: 'm1' }], experts: [] },
+    fallbacks: [
+      { primary: { provider: 'p1', model: 'm1' }, alternatives: [fallback] },
+      null,
+      { primary: { provider: 'x', model: 'y' } },
+    ],
+  });
+  assert(keys.has(policy.routeKey(fallback)), '旧备选链必须可点名，否则看护改派会被门禁误杀');
+});
+await check('configuredRouteKeys: 缺 provider/model 的行不收；routeInConfiguration 只认完整 pair', () => {
+  const keys = policy.configuredRouteKeys({
+    modelGroups: undefined,
+    executor: { provider: 'p1', model: '' },
+    experts: [{ provider: '', model: 'm2' }, null, { provider: 'p3', model: 'm3' }],
+  });
+  assertEqual([...keys], [policy.routeKey({ provider: 'p3', model: 'm3' })], '只收 provider 与 model 都非空的行');
+  const configured = { modelGroups: { executors: [{ provider: 'p1', model: 'm1' }], experts: [] } };
+  assert(policy.routeInConfiguration({ provider: 'p1', model: 'm1' }, configured), '配置内完整 pair 必须放行');
+  assert(!policy.routeInConfiguration({ provider: 'p1', model: 'm2' }, configured), '配置外完整 pair 必须拒绝');
+  assert(!policy.routeInConfiguration({ provider: 'p1' }, configured), '缺 model 不算配置内');
+  assert(!policy.routeInConfiguration({ provider: 'p1', model: 'm1' }), '没有配置快照时不得放行');
+});
+
 // ── 4. assembly 路由解析：变量优先、缺 model 报错、listener 回退 agent.options ────
 await check('routeFromAssembly: provider+model 变量都取到', () => {
   assertEqual(policy.routeFromAssembly({ variables: { provider: 'fixture-main', model: 'example-main' } }), {
@@ -802,7 +857,11 @@ await check('createDelegateTool: 档位被拒时带出宿主原文并给出修�
     parameters: structuredClone(NATIVE_SUBAGENT_PARAMETERS),
     output: { schema: { type: 'object' }, render: () => [{ type: 'text', text: 'x' }] },
   };
-  const tool = delegation.createDelegateTool({ ctx, nativeDefinition, executor: EXECUTOR, logger: { info() {} } });
+  // 显式点名必须落在配置内：把用例点名的 opencode-go3 模型加进专家组，保住原断言（宿主档位拒绝）。
+  const tool = delegation.createDelegateTool({
+    ctx, nativeDefinition, executor: EXECUTOR, logger: { info() {} },
+    experts: [EXECUTOR, { provider: 'opencode-go3', model: 'deepseek-v4.1-flash' }],
+  });
   const exec = {
     callId: 'C1',
     signal: undefined,
@@ -997,6 +1056,83 @@ await check('createDelegateTool: 子代调用被拒绝（只有顶层可用）',
     assert(error.message.includes('Only the main conversation'));
   }
   assert(threw, '子代调用 delegate_task 必须失败');
+});
+
+// ── 6b. delegate_task 硬门禁：显式点名必须落在插件配置的派活列表内 ──────────────
+const gateNativeDefinition = {
+  parameters: structuredClone(NATIVE_SUBAGENT_PARAMETERS),
+  output: { schema: { type: 'object' }, render: () => [] },
+};
+/** 顶层主脑（fixture-main/example-main，非经济路由）。 */
+const gateExec = () => ({
+  callId: 'C1',
+  signal: undefined,
+  agent: {
+    id: 'a',
+    options: { model: 'example-main' },
+    session: rootSession(() => ({ id: 's1', config: { provider: 'fixture-main', model: 'example-main' } })),
+  },
+  deferContext() {},
+  concludeTurn() {},
+});
+await check('createDelegateTool: 配置外完整 pair → 拒绝且不调用宿主', async () => {
+  let called = 0;
+  const tool = delegation.createDelegateTool({
+    ctx: { tools: { execute: async () => { called += 1; return { results: [] }; } } },
+    nativeDefinition: gateNativeDefinition,
+    executor: EXECUTOR,
+    logger: { info() {} },
+  });
+  let message = '';
+  try {
+    await tool.execute({ prompt: 'x', provider: 'fixture-expert', model: 'example-opus' }, gateExec());
+  } catch (error) {
+    message = error.message;
+  }
+  assert(message.includes('not in your delegation model list'), `必须点明模型不在派活列表；实际: ${message}`);
+  assert(message.includes('Subagent model settings'), '必须给出真实界面路径');
+  assertEqual(called, 0, '门禁必须在调用宿主之前拒绝');
+});
+await check('createDelegateTool: 配置内完整 pair → 放行（applied=explicit）', async () => {
+  let sent = null;
+  const tool = delegation.createDelegateTool({
+    ctx: { tools: { execute: async (input) => {
+      sent = JSON.parse(input.calls[0].arguments);
+      return {
+        results: [{ callId: 'C1:delegate', result: { isError: false, value: { kind: 'activation', name: 'child-1' } } }],
+        additionalContexts: [],
+        concluded: false,
+      };
+    } } },
+    nativeDefinition: gateNativeDefinition,
+    executor: EXECUTOR,
+    experts: [{ provider: 'fixture-expert', model: 'example-opus' }],
+    logger: { info() {} },
+  });
+  const value = await tool.execute({ prompt: 'x', provider: 'fixture-expert', model: 'example-opus' }, gateExec());
+  assertEqual(value, { kind: 'activation', name: 'child-1' });
+  assertEqual([sent.provider, sent.model], ['fixture-expert', 'example-opus'], '显式 pair 原样交给宿主');
+});
+await check('createDelegateTool: 不点名时 boss 注入 executor、economize 继承，均不受门禁影响', async () => {
+  const sentRoutes = [];
+  const tool = delegation.createDelegateTool({
+    ctx: { tools: { execute: async (input) => {
+      const parsed = JSON.parse(input.calls[0].arguments);
+      sentRoutes.push({ provider: parsed.provider, model: parsed.model, reasoning_effort: parsed.reasoning_effort });
+      return { results: [{ callId: 'C1:delegate', result: { isError: false, value: { kind: 'activation', name: 'child-1' } } }] };
+    } } },
+    nativeDefinition: gateNativeDefinition,
+    executor: EXECUTOR,
+    logger: { info() {} },
+  });
+  await tool.execute({ prompt: 'x' }, gateExec());
+  const ecoExec = gateExec();
+  ecoExec.agent.session = rootSession(() => ({ id: 's2', config: { provider: EXECUTOR.provider, model: EXECUTOR.model } }));
+  await tool.execute({ prompt: 'x' }, ecoExec);
+  assertEqual(sentRoutes[0], { provider: 'fixture-executor', model: 'example-v4-flash', reasoning_effort: 'low' },
+    'boss 不点名 → 注入配置执行路由');
+  assertEqual([sentRoutes[1].provider, sentRoutes[1].model], [undefined, undefined],
+    'economize 不点名 → 继承，不注入路由');
 });
 await check('cloneNativeParameters: 深拷贝，改副本不影响原定义', () => {
   const native = { parameters: { prompt: { type: 'string' }, provider: { type: 'string' } } };
@@ -1479,7 +1615,11 @@ await check('非 Flash root 的 native subagent guard：half pair 被拒、完�
     },
   };
   candidate.ctx = makeAgentCtx({ get: fakeCtx.get, tools, on: () => () => {}, disposedRegistrations });
-  entry.apply(fakeCtx, entry.Config({ enabled: true }));
+  // 显式点名必须落在配置内：把用例点名的 fixture-expert 加进专家组，保住「完整 pair 放行」。
+  entry.apply(fakeCtx, entry.Config({
+    enabled: true,
+    experts: [{ provider: 'fixture-expert', model: 'example-opus' }],
+  }));
   await new Promise((r) => setTimeout(r, 50));
   const collect = (args) => {
     const out = [];
@@ -1500,6 +1640,81 @@ await check('非 Flash root 的 native subagent guard：half pair 被拒、完�
   // 只有 model、没有 provider 也是 half pair → 同样拒绝。
   const halfPair2 = collect({ model: 'example-opus' });
   assert(halfPair2.length >= 1, '只给 model 也必须被拒');
+});
+await check('native subagent guard：配置内完整 pair 放行、配置外完整 pair 返回字符串', async () => {
+  const guards = [];
+  const disposedRegistrations = [];
+  const candidate = {
+    id: 'std-root', ctx: {},
+    session: rootSession(() => ({ id: 's1', config: { provider: 'fixture-main', model: 'example-main' } })),
+    options: { model: 'example-main' },
+  };
+  const tools = {
+    get: () => nativeSubagentDefinition(),
+    register: () => () => {},
+    guard: (g) => { guards.push(g); return () => {}; },
+  };
+  const fakeCtx = {
+    logger: { info() {}, warn() {}, error() {} },
+    tools,
+    systemPrompt: { section: () => () => {} },
+    on: () => () => {},
+    get: (name) => {
+      if (name === 'agents') return { list: () => [candidate] };
+      if (name === 'agentPresets') return { composedPreset: () => 'standard' };
+      return undefined;
+    },
+  };
+  candidate.ctx = makeAgentCtx({ get: fakeCtx.get, tools, on: () => () => {}, disposedRegistrations });
+  entry.apply(fakeCtx, entry.Config({ enabled: true, experts: [{ provider: 'fixture-expert', model: 'example-opus' }] }));
+  await new Promise((r) => setTimeout(r, 50));
+  const reasonsFor = (args) => guards
+    .map((g) => g({ name: 'subagent', agent: candidate, arguments: args }))
+    .filter((r) => typeof r === 'string');
+  assertEqual(reasonsFor({ provider: 'fixture-expert', model: 'example-opus' }), [], '配置内完整 pair 必须放行');
+  const outside = reasonsFor({ provider: 'fixture-ghost', model: 'example-ghost' });
+  assert(outside.length >= 1, '配置外完整 pair 必须被拒');
+  assert(/delegation model list/.test(outside[0]), `拒绝理由要点明不在派活列表；实际: ${outside[0]}`);
+});
+await check('native subagent guard：guardNativeSubagent:false 时配置外完整 pair 仍被拒、非完整 pair 放行', async () => {
+  const guards = [];
+  const disposedRegistrations = [];
+  const candidate = {
+    id: 'std-root', ctx: {},
+    session: rootSession(() => ({ id: 's1', config: { provider: 'fixture-main', model: 'example-main' } })),
+    options: { model: 'example-main' },
+  };
+  const tools = {
+    get: () => nativeSubagentDefinition(),
+    register: () => () => {},
+    guard: (g) => { guards.push(g); return () => {}; },
+  };
+  const fakeCtx = {
+    logger: { info() {}, warn() {}, error() {} },
+    tools,
+    systemPrompt: { section: () => () => {} },
+    on: () => () => {},
+    get: (name) => {
+      if (name === 'agents') return { list: () => [candidate] };
+      if (name === 'agentPresets') return { composedPreset: () => 'standard' };
+      return undefined;
+    },
+  };
+  candidate.ctx = makeAgentCtx({ get: fakeCtx.get, tools, on: () => () => {}, disposedRegistrations });
+  entry.apply(fakeCtx, entry.Config({
+    enabled: true,
+    guardNativeSubagent: false,
+    experts: [{ provider: 'fixture-expert', model: 'example-opus' }],
+  }));
+  await new Promise((r) => setTimeout(r, 50));
+  const reasonsFor = (args) => guards
+    .map((g) => g({ name: 'subagent', agent: candidate, arguments: args }))
+    .filter((r) => typeof r === 'string');
+  assertEqual(reasonsFor({ provider: 'fixture-expert' }), [], '开关只控制在非完整 pair；此时半对不拒');
+  assertEqual(reasonsFor({ prompt: 'x' }), [], '完全没给路由时同样不拒');
+  const outside = reasonsFor({ provider: 'fixture-ghost', model: 'example-ghost' });
+  assert(outside.length >= 1, '开关不能关掉「配置外完整 pair」的门禁');
+  assert(/delegation model list/.test(outside[0]), outside[0]);
 });
 
 // ── 9. 重入 / 卸载 / 失败清理 ───────────────────────────────────────────────
@@ -1934,17 +2149,17 @@ await check('deriveSetupCandidates: 同时命中 cheap 与 strong 关键词 → 
   );
 });
 
-// 纯函数 ②：三问结构 = executor 单选 / experts 多选 / authorize 单选
-await check('buildSetupQuestions: 三问结构（id/multiSelect/选项来自候选）', () => {
+// 纯函数 ②：两问结构 = executor 单选 / experts 多选（授权不再单独问）
+await check('buildSetupQuestions: 两问结构（id/multiSelect/选项来自候选）', () => {
   const questions = policy.buildSetupQuestions(setupCandidates());
   assertEqual(
     questions.map((q) => q.id),
-    [policy.SETUP_QUESTION_EXECUTOR, policy.SETUP_QUESTION_EXPERTS, policy.SETUP_QUESTION_AUTHORIZE],
-    '三问顺序与 id 必须稳定',
+    [policy.SETUP_QUESTION_EXECUTOR, policy.SETUP_QUESTION_EXPERTS],
+    '两问顺序与 id 必须稳定',
   );
-  assertEqual(questions.map((q) => q.multiSelect), [false, true, false], 'executor/authorize 单选、experts 多选');
+  assertEqual(questions.map((q) => q.multiSelect), [false, true], 'executor 单选、experts 多选');
   assert(questions.every((q) => typeof q.question === 'string' && q.question !== ''), '每问必须有中文题干');
-  const [executorQuestion, expertsQuestion, authorizeQuestion] = questions;
+  const [executorQuestion, expertsQuestion] = questions;
   assertEqual(
     executorQuestion.options.map((o) => o.label),
     ['prov-eco/eco-flash', 'prov-eco/eco-lite', 'prov-strong/strong-opus', 'prov-strong/strong-pro'],
@@ -1955,23 +2170,21 @@ await check('buildSetupQuestions: 三问结构（id/multiSelect/选项来自候�
     ['prov-strong/strong-opus', 'prov-strong/strong-pro'],
     '专家选项只来自强推理组',
   );
-  assertEqual(authorizeQuestion.options.map((o) => o.label), ['同时授权', '只保存偏好']);
   assert(
     executorQuestion.options.every((o) => typeof o.label === 'string' && o.label.includes('/')),
     '选项 label 就是回填键 provider/model',
   );
   assertEqual(executorQuestion.options[0].description, 'Economy Flash', '选项描述来自候选 name');
   assert(!executorQuestion.options.some((o) => o.label.includes('plain-model')), 'unknown 组不进执行路由选项');
-  assertEqual(policy.buildSetupQuestions(undefined).length, 3, '非数组输入也要给出三问骨架');
+  assertEqual(policy.buildSetupQuestions(undefined).length, 2, '非数组输入也要给出两问骨架');
 });
 
 // 纯函数 ③：回答解析
-await check('parseSetupAnswers: selected 正常解析（executor/experts/authorize=yes）', () => {
+await check('parseSetupAnswers: selected 正常解析（executor/experts）', () => {
   const parsed = policy.parseSetupAnswers(
     [
       { id: 'executor', selected: ['prov-eco/eco-lite'] },
       { id: 'experts', selected: ['prov-strong/strong-opus', 'prov-strong/strong-pro'] },
-      { id: 'authorize', selected: ['同时授权'] },
     ],
     setupCandidates(),
   );
@@ -1981,7 +2194,6 @@ await check('parseSetupAnswers: selected 正常解析（executor/experts/authori
     { provider: 'prov-strong', model: 'strong-opus' },
     { provider: 'prov-strong', model: 'strong-pro' },
   ]);
-  assertEqual(parsed.authorize, true);
   assertEqual(parsed.customRoutes, []);
 });
 await check('parseSetupAnswers: custom provider/model 解析（覆盖 selected + 追加专家）', () => {
@@ -1989,7 +2201,6 @@ await check('parseSetupAnswers: custom provider/model 解析（覆盖 selected +
     [
       { id: 'executor', selected: ['prov-eco/eco-lite'], custom: 'custom-prov/custom-exec' },
       { id: 'experts', selected: ['prov-strong/strong-opus'], custom: ' custom-prov/custom-expert ' },
-      { id: 'authorize', selected: ['只保存偏好'] },
     ],
     setupCandidates(),
   );
@@ -2003,7 +2214,6 @@ await check('parseSetupAnswers: custom provider/model 解析（覆盖 selected +
     ],
     'custom 专家追加在最后',
   );
-  assertEqual(parsed.authorize, false);
   assertEqual(parsed.customRoutes, [
     { provider: 'custom-prov', model: 'custom-exec' },
     { provider: 'custom-prov', model: 'custom-expert' },
@@ -2039,13 +2249,12 @@ await check('parseSetupAnswers: selected 不在候选列表 → 拒绝', () => {
   assertEqual(expertsBad.ok, false);
   assert(/不在候选列表/.test(expertsBad.reason), expertsBad.reason);
 });
-await check('parseSetupAnswers: executor 跳过报错；authorize=no/缺省=false/非法标签被拒', () => {
+await check('parseSetupAnswers: executor 跳过报错；experts 跳过=不配', () => {
   const candidates = setupCandidates();
   const skipped = policy.parseSetupAnswers(
     [
       { id: 'executor', selected: [] },
       { id: 'experts', selected: [] },
-      { id: 'authorize', selected: [] },
     ],
     candidates,
   );
@@ -2053,28 +2262,10 @@ await check('parseSetupAnswers: executor 跳过报错；authorize=no/缺省=fals
   assert(/未选择执行路由/.test(skipped.reason), skipped.reason);
   const noAnswers = policy.parseSetupAnswers(undefined, candidates);
   assertEqual(noAnswers.ok, false, '完全没有回答也必须拒绝（executor 必填）');
-  const noAuthorize = policy.parseSetupAnswers([{ id: 'executor', selected: ['prov-eco/eco-flash'] }], candidates);
-  assertEqual(noAuthorize.ok, true);
-  assertEqual(noAuthorize.authorize, false, 'authorize 跳过 = 不写宿主授权');
-  assertEqual(noAuthorize.experts, [], 'experts 跳过 = 不配专家');
-  const authorizeNo = policy.parseSetupAnswers(
-    [
-      { id: 'executor', selected: ['prov-eco/eco-flash'] },
-      { id: 'authorize', selected: ['只保存偏好'] },
-    ],
-    candidates,
-  );
-  assertEqual(authorizeNo.ok, true);
-  assertEqual(authorizeNo.authorize, false, 'authorize=no');
-  const badAuthorize = policy.parseSetupAnswers(
-    [
-      { id: 'executor', selected: ['prov-eco/eco-flash'] },
-      { id: 'authorize', selected: ['maybe'] },
-    ],
-    candidates,
-  );
-  assertEqual(badAuthorize.ok, false);
-  assert(/无法识别的授权选项/.test(badAuthorize.reason), badAuthorize.reason);
+  const noExperts = policy.parseSetupAnswers([{ id: 'executor', selected: ['prov-eco/eco-flash'] }], candidates);
+  assertEqual(noExperts.ok, true);
+  assertEqual(noExperts.experts, [], 'experts 跳过 = 不配专家');
+  assert(!Object.hasOwn(noExperts, 'authorize'), '授权不再由回答决定（选模型即授权）');
 });
 
 // 纯函数 ④：两处配置合并
@@ -2197,10 +2388,11 @@ function makeWizardWorld(options = {}) {
           if (options.askError) throw new Error('private diagnostic');
           const answers = request.questions.map(q => ({
             id: q.id,
-            selected: q.id === 'authorize' ? (options.skip ? [] : [options.authorization ?? '同时授权'])
-              : q.id === 'experts' ? q.options.map(opt => opt.label) : [q.options[0].label],
+            selected: q.id === 'experts' ? (options.skipExperts ? [] : q.options.map(opt => opt.label))
+              : [q.options[0].label],
           }));
-          if (request.questions[0].id === 'authorize' && options.conflict) rowMap.get(options.conflict).revision++;
+          // 模拟提问期间别的页面先保存：把对应行的修订号推前进，本批写入应报 SETTINGS_CONFLICT。
+          for (const ns of options.conflictDuringAsk ?? []) rowMap.get(ns).revision++;
           return { answers };
         },
       },
@@ -2215,11 +2407,11 @@ function makeWizardWorld(options = {}) {
   };
 }
 
-await check('向导独立询问授权，按两个修订号写入并随执行模型保存而隐藏', async () => {
+await check('向导一次写入偏好与授权：只问两题，按两个修订号写入', async () => {
   const world = makeWizardWorld({ config: { economyRoutes: [{ model: 'retained' }] } });
   assert(world.setupEntry.activation.when());
   const result = await world.run();
-  assertEqual(world.asks.map(row => row.questions.map(q => q.id)), [['executor', 'experts'], ['authorize']]);
+  assertEqual(world.asks.map(row => row.questions.map(q => q.id)), [['executor', 'experts']], '不再单独问授权');
   assertEqual(world.edits.map(row => [row.ns, row.expectedRevision]), [[policy.HOST_SELECTION_ENTRY_ID, 5], ['submodel', 3]]);
   deepStrictEqual(world.plugin.modelGroups.executors, [{ provider: 'prov-eco', model: 'eco-flash', reasoningEffort: '', note: '' }]);
   assert(!Object.hasOwn(world.plugin, 'executor'), 'the wizard writes only the new group setting');
@@ -2230,31 +2422,27 @@ await check('向导独立询问授权，按两个修订号写入并随执行模�
   assert((await world.run()).includes('已在别处更新'));
 });
 
-await check('向导保留授权：跳过、只保存偏好均只写插件行', async () => {
-  for (const options of [{ skip: true }, { authorization: '只保存偏好' }]) {
-    const world = makeWizardWorld({ ...options, allowedModels: [] });
-    assert((await world.run()).includes('已保留原有授权'));
-    assertEqual(world.edits.map(row => row.ns), ['submodel']);
-    assertEqual(world.host, { enabled: false, allowedModels: [] });
-  }
-});
-
-await check('向导授权冲突、缺行或拒绝后，偏好仍可独立保存', async () => {
-  for (const options of [{ conflict: policy.HOST_SELECTION_ENTRY_ID }, { noHost: true }, { rejectHost: true }]) {
+await check('向导授权冲突、缺行或拒绝后，偏好仍保存并报告', async () => {
+  for (const options of [
+    { conflictDuringAsk: [policy.HOST_SELECTION_ENTRY_ID] },
+    { noHost: true },
+    { rejectHost: true },
+  ]) {
     const world = makeWizardWorld(options);
     const result = await world.run();
-    assert(result.includes('已保存模型选择') && result.includes('授权未写入'));
+    assert(result.includes('已保存模型选择') && result.includes('授权未写入'), `实际: ${result}`);
     assert(!result.includes('private rejection'));
     assertEqual(world.edits.map(row => row.ns), ['submodel']);
   }
 });
 
 await check('向导偏好冲突保留已成功的授权，并说明实际结果', async () => {
-  const world = makeWizardWorld({ conflict: 'submodel' });
+  const world = makeWizardWorld({ conflictDuringAsk: ['submodel'] });
   const result = await world.run();
   assert(result.includes('已在别处更新') && result.includes('已保存授权'));
   assertEqual(world.edits.map(row => row.ns), [policy.HOST_SELECTION_ENTRY_ID]);
   assertEqual(world.plugin.executor, undefined);
+  assert(!Object.hasOwn(world.plugin, 'modelGroups'), '偏好未写入');
 });
 
 await check('向导无设置、只读或问答失败时给手动路径，零写入', async () => {

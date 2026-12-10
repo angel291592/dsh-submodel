@@ -2,6 +2,36 @@
 
 本包是作者自建路由插件策略层的公版化产物；公开名定为 `dsh-submodel`。
 
+## 1.2.0（2026-12-11）
+
+**选中模型即授权，派活也只能点名配置内的模型。** 设置页添加/保存模型时自动写入宿主「子代理」允许列表；原生 `subagent` 与 `delegate_task` 的显式点名都必须落在插件配置的两组列表内（含旧备选链）。首次配置向导不再单独询问授权。
+
+### 变更
+
+- **选模型即授权**：在「插件 → 派活模型设置」添加模型、保存设置、以及打开设置页补存量时，插件把两组列表里的路由合并进宿主 `subagent-model-selection-settings.allowedModels`；允许列表为空时同笔启用模型选择。写入失败显示黄标提示，下次打开页面自动补；三处触发用 `saved.revision:authorization.revision` 去重，不会反复写。
+- **显式点名硬门禁**：`delegate_task` 与原生 `subagent` 的显式 `provider`/`model` 对，必须落在插件配置的允许集合内，否则拒绝并给出修复路径（Plugins → Subagent model settings）。允许集合＝两组列表；legacy 配置＝`executor` + `experts`；另加 `fallbacks[].alternatives`（看护改派用）。`economyRoutes` 只是「算不算 Flash 模式」的判定，不算可点名目标。
+- **`guardNativeSubagent` 语义收窄**：它只控制「非完整 pair 是否拒绝」；完整 pair 的门禁无开关，关掉它也不能点名列表外模型。
+- **向导不再单独问授权**：`configure_submodel` 只问执行与专家两题，选中后直接写入偏好与授权；两处各自保留修订号护栏与冲突报告。
+- **策略正文与 AI 指引**：内置模板补一句「只能从列表里点名模型」；legacy 配置下措辞随「只渲染专家组」调整；`list_subagent_models` 的说明写明它可能大于可点名列表。
+- 文档同步：README 中英、插件详情、界面文案改为「选模型即授权」，断言计数按实测回填。
+
+### 为什么
+
+此前插件配置只是软策略：宿主白名单里有的模型，即使没在插件里配置，也能被显式点名成功——这正是要堵的洞。用户要的是「我在这里选了哪些模型，AI 就只能从这里面点名」，而不是两套授权各自为政、还要第二遍确认。
+
+### 已知限制与迁移
+
+- 门禁读的是装载期冻结的配置快照：设置页保存后，**已在线会话不生效，要新开会话**（与宿主授权只影响新会话一致）。
+- `list_subagent_models` 是宿主授权范围的视图，可能大于插件里可点名的模型；以插件配置为准。
+- 回滚 = 降回 1.1.1 并重启 profile；已写入的宿主授权不会自动撤销。
+
+### 验证
+
+- `node tests/unit/flash-routing-fixture.mjs ./lib` → **165** 条断言，`failed: 0`（新增：允许集合与 `routeInConfiguration`、`delegate_task` 配置外拒绝/配置内放行/不点名不受影响、原生 guard 配置内放行/配置外拒绝/`guardNativeSubagent:false` 仍拒；改写：向导两问与一次写入、授权与偏好冲突各自报告、两条原有用例补配置内路由）
+- `python -m unittest discover -s tests/unit` → **7** 个用例 `OK`
+- `node tests/unit/public-profile-smoke.mjs` → **8** 条断言，`failed: 0`
+- 真实宿主端到端（新会话）：未确认；本机 profile 升级 1.2.0 后按 README 验证。
+
 ## 1.1.1（2026-12-10）
 
 **子代理名字改成「模型 + 渠道」，直接显示在列表的灰色小字里。** 只改 `lib/policy.js`、`lib/delegation.js` 与文档；保存格式、配置项与派活路由行为都不变。

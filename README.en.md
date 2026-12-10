@@ -19,7 +19,7 @@ A strong model should not be a search engine, and a cheap model should not make 
 
 Why tier at all: in one of the author's own expert-session usage analyses, **low-judgment steps were about 60% of tokens**, with step-by-step file reading and repeated retrieval as the biggest part — hand those out and the strong model's time goes to judgment.
 
-Verifiable: every push runs **158 assertions** plus CI; npm releases go through Trusted Publishing (no long-lived token), and compatibility is listed per DSH version. **From 1.0.0, releases follow [semantic versioning](https://semver.org/): 1.x keeps saved configuration and existing workflows working.**
+Verifiable: every push runs **165 assertions** plus CI; npm releases go through Trusted Publishing (no long-lived token), and compatibility is listed per DSH version. **From 1.0.0, releases follow [semantic versioning](https://semver.org/): 1.x keeps saved configuration and existing workflows working.**
 
 One-line install: `dsh plugin --profile <your-profile> add dsh-submodel`
 
@@ -32,11 +32,11 @@ One-line install: `dsh plugin --profile <your-profile> add dsh-submodel`
 [![ci](https://github.com/angel291592/dsh-submodel/actions/workflows/ci.yml/badge.svg)](https://github.com/angel291592/dsh-submodel/actions/workflows/ci.yml)
 [![Awesome DSH Plugin](https://awesome-dsh-plugin.com/badge.svg)](https://awesome-dsh-plugin.com/p/angel291592/dsh-submodel/)
 
-**Current release 1.1.1** · this version: a subagent's name is now `model + channel` (for example `deepseek-v4-1-flash-opencode-go2`), so the grey line in the subagent list shows the route directly · [full changelog](CHANGELOG.md)
+**Current release 1.2.0** · this version: selecting a model authorizes it for delegation, and delegation can only name the models configured here · [full changelog](CHANGELOG.md)
 
 [中文](README.md) | **English**
 
-Open **Plugins → Subagent model settings** to order the cost-effective and expert model groups and add a note about what each model is good for; the list shows each model's channel. The main model can choose where to start. With automatic switching enabled, eligible failures move forward from that choice. DSH manages providers, credentials, and model permissions.
+Open **Plugins → Subagent model settings** to order the cost-effective and expert model groups and add a note about what each model is good for; the list shows each model's channel. The main model can choose where to start. With automatic switching enabled, eligible failures move forward from that choice. DSH manages providers and credentials; models selected here are added to the Subagent allowlist automatically.
 
 ## Who it is for
 
@@ -51,7 +51,7 @@ A single model tier works too: without an expert group, it only routes verifiabl
 
 - [Who it is for](#who-it-is-for)
 - [Install](#install)
-- [Configuration (two steps)](#configuration-two-steps)
+- [Configuration (selecting a model authorizes it)](#configuration-selecting-a-model-authorizes-it)
 - [Usage reminders and automatic switching](#usage-reminders-and-automatic-switching)
 - [How it decides who does what (route-based since 0.2.0)](#how-it-decides-who-does-what-route-based-since-020)
 - [Team formation self-check (optional, 0.3.0+)](#team-formation-self-check-optional-030)
@@ -71,25 +71,29 @@ A single model tier works too: without an expert group, it only routes verifiabl
 ```bash
 dsh plugin --profile <your-profile> add dsh-submodel   # 1. install
 dsh --profile <your-profile>                           # 2. start (restart the profile after adding)
-# 3. on the first session, follow "Configuration (two steps)" below; or call configure_submodel
+# 3. pick models in Subagent model settings (that also authorizes them); or call configure_submodel
 ```
 
 > If it saves you tokens on routine work, a star on the repository is the most direct way to help others find it.
 > You can also share your routing setup in [Discussions](https://github.com/angel291592/dsh-submodel/discussions).
 
-## Configuration (two steps)
+## Configuration (selecting a model authorizes it)
 
-Delegating to a different model requires choosing preferences and allowing that model in DSH:
+The models you select in **Plugins → Subagent model settings** are exactly the models delegation may use: adding or saving them writes the host's Subagent allowlist automatically, so there is no separate authorization step.
 
 | Layer | What it controls | If missing |
 |---|---|---|
-| ① Host authorization | Which models new conversations may delegate to | The current conversation cannot delegate to a different, unauthorized model |
-| ② Plugin preferences | The default execution model and the expert models to choose from | A strong main agent without an execution model cannot select a default for routine delegation |
+| ① Host authorization | Which models new conversations may delegate to; maintained by the plugin | A hand-written YAML that omits this entry still cannot delegate in a new conversation |
+| ② Plugin preferences | The default execution model and the expert models to choose from; also the allow-set for explicit naming | A strong main agent without an execution model cannot select a default for routine delegation; models outside the list are rejected |
 
-### ① Host authorization (required)
+### ① Host authorization (written automatically)
 
 By default the native `subagent` only lets a child inherit the parent session's route. To let a child switch
-to an execution/expert route, authorize it in the host first:
+to an execution/expert route, the host allowlist must include it. The plugin does this for you: adding a model,
+saving settings, or opening the settings page merges both groups into the allowlist (and turns model selection
+on in the same write when it was off). You normally do not need to maintain it by hand.
+
+When you write the configuration by hand (no settings page, or you manage the profile patch yourself), add this entry yourself:
 
 - **UI:** open **Subagent** settings under Plugins, turn on model selection, and allow each execution, expert, and fallback model you intend to use.
 - **Or write the profile patch YAML** (`~/.dsh/profiles/<your-profile>/cordis.patch.yml`; the file is an empty
@@ -109,17 +113,19 @@ to an execution/expert route, authorize it in the host first:
 ```
 
 Note: `allowedModels` must not be empty when `enabled: true`; host authorization only applies to **new
-sessions**, so open a new session (or restart the profile) after writing it.
+sessions**, so open a new session (or restart the profile) after writing it. The host's `list_subagent_models`
+shows the authorized range, which may be larger than the models configured here — delegation only uses the
+plugin configuration.
 
 ### ② Plugin configuration
 
-**Settings page:** open **Plugins → Subagent model settings**. The **At a glance** panel at the top updates as you edit: it shows which model takes everyday tasks and which takes difficult problems first, and lists what is still missing, such as no cost-effective model yet or chosen models that still need authorization. Add models to either group, change the order, and enter short notes such as “Prefer for code”. The first model in each group is the usual starting point; the main model can use the notes to pick another one. Allow each model separately in Subagent settings. Usage reminders show only the settings the chosen mode uses, and out-of-range numbers are flagged in place. If another page saves first, your draft is kept. Load the saved settings and review the draft before saving it. If the connection drops or is replaced, the page recovers on its own — no reload needed. A draft written before that point is kept, and must be reviewed before it can be saved.
+**Settings page:** open **Plugins → Subagent model settings**. The **At a glance** panel at the top updates as you edit: it shows which model takes everyday tasks and which takes difficult problems first, and lists what is still missing, such as no cost-effective model yet or chosen models that still need authorization. Add models to either group, change the order, and enter short notes such as “Prefer for code”. The first model in each group is the usual starting point; the main model can use the notes to pick another one. Saving adds these models to the Subagent allowlist automatically. Usage reminders show only the settings the chosen mode uses, and out-of-range numbers are flagged in place. If another page saves first, your draft is kept. Load the saved settings and review the draft before saving it. If the connection drops or is replaced, the page recovers on its own — no reload needed. A draft written before that point is kept, and must be reviewed before it can be saved.
 
 ![Plugins → Subagent model settings: the At a glance panel shows which model takes everyday tasks and which takes difficult problems, and what is still missing; model and channel names are blurred](https://raw.githubusercontent.com/angel291592/dsh-submodel/main/assets/screenshot-settings.png)
 
 ![Delegation models: order both groups, add purpose notes and set a default reasoning effort; model and channel names are blurred](https://raw.githubusercontent.com/angel291592/dsh-submodel/main/assets/screenshot-models.png)
 
-**First-run wizard:** call `configure_submodel` from a top-level agent with `autoConfigure` on and no execution model configured. It asks for execution and expert models first, then asks separately whether to add host authorization. The two writes are separate; the wizard reports which succeeded. Saving an execution model hides the wizard.
+**First-run wizard:** call `configure_submodel` from a top-level agent with `autoConfigure` on and no execution model configured. It asks for the execution and expert models once, then writes both the plugin settings and the host authorization; the result says which write did not go through. Saving an execution model hides the wizard.
 
 **Without the settings page:** add or update the `submodel` entry in your profile patch. Keep any other fields in that entry. If the host cannot show question cards, the wizard explains how to configure preferences and authorization manually.
 
@@ -151,8 +157,8 @@ Full field reference:
 | `texts.economize` / `texts.boss` / `texts.child` | empty | When non-empty, replaces the built-in prompt section verbatim (no interpolation afterwards) |
 | `toolName` | `list_subagent_models` | Tool name used as the capability gate for the policy section |
 | `order` | `2850` | Order of the policy section in the system prompt |
-| `guardNativeSubagent` | `true` | Requires a complete provider and model pair when a strong main agent calls the native `subagent` directly |
-| `fallbacks` | `[]` | Legacy only. Entries are `{primary: {provider, model}, alternatives: [...]}`. Saving the new groups switches to their order |
+| `guardNativeSubagent` | `true` | Whether an incomplete `provider`/`model` pair is rejected outright; a complete pair must always be in the two delegation groups (turning this off never allows a model outside the list) |
+| `fallbacks` | `[]` | Legacy only. Entries are `{primary: {provider, model}, alternatives: [...]}`. Saving the new groups switches to their order. Legacy alternatives are also part of the nameable set (the watchdog re-dispatches through them) |
 | `watchdog.mode` | `off` | `off` disables monitoring, `notify` reminds the child to finish, `stop` prompts for a manual stop after the grace period, and `retry` retries eligible failures |
 | `watchdog.tiers` | `[expert]` | Monitor `expert` and/or `executor` |
 | `watchdog.warnTokens` | `100000` | Threshold for cumulative reported token usage (a positive integer) |
@@ -206,7 +212,7 @@ Built-in behaviour:
   accepts a caller-supplied name — the title already says what the task is, so that line carries routing
   information instead. When the name would exceed the host's 32-character limit or collide, the plugin shortens
   it and retries with a numeric suffix.
-  Call `list_subagent_models` first if you are unsure which routes are authorized.
+  Call `list_subagent_models` first if you are unsure which routes are available; it shows the host authorization range, which may be larger than what this plugin lets you name — delegation only uses the plugin configuration.
 
 Two typical calls:
 
@@ -216,7 +222,7 @@ Two typical calls:
 ```
 
 ```json
-// 2) Escalate → expert route: provider/model together, and the route must be in the host allow-list
+// 2) Escalate → expert route: provider/model together, and the route must be configured in the plugin (anything else is rejected)
 { "description": "review the state machine", "prompt": "<complete task>", "provider": "your-provider", "model": "your-model" }
 ```
 
@@ -276,7 +282,7 @@ does not affect other prompt sections.
 |---|---|
 | Discovery, messaging, waiting, and stopping | The host provides `list_agents`, `send_message`, `wait_agent`, and optional `interrupt_agent` |
 | Routing policy, `delegate_task`, settings page, wizard, and usage monitoring | This package |
-| Model authorization and task board | The host manages both. Agent Teams controls task board availability |
+| Model authorization and task board | The host stores both; this package writes the authorization list when you save models. Agent Teams controls task board availability |
 
 `list_agents` shows the subagent tree. `send_message` confirms delivery. `wait_agent` waits for inbox input or a completion notice, and a timeout lets you return to other work. The Standard preset disables `interrupt_agent` by default. Enable it using the host's configuration guide, or stop tasks in the Subagent panel. Check the task's terminal record to confirm it stopped.
 
@@ -295,16 +301,18 @@ does not affect other prompt sections.
 |---|---|
 | No default execution model | Pick one in plugin details or use the first-run wizard |
 | The current conversation cannot use the chosen model | Allow it in Subagent settings and start a new conversation |
+| Delegation is refused because the model is not in the delegation list | Add it to one of the two groups in **Plugins → Subagent model settings**; authorizing it in Subagent settings alone is not enough |
 | The model list fails to load | Select **Reload model list**. You can keep or remove any saved choice that is currently unavailable |
 | Delegation says "Delegation was refused" | The sentence after the colon is the host's own reason. If it mentions `does not support reasoning effort`, the effort id is not one that model declares: omit the parameter or use an id listed for that model |
 | The page says the connection was refreshed | Your draft was written before DSH reconnected. Select **Load saved settings and review draft**, then save; no page reload is needed |
 | The page says it is not connected to the background service | DSH is reconnecting automatically and the page recovers once it does; restart the DSH desktop app only if it never does |
 | The wizard is missing | It appears for a top-level agent in the target preset when no execution model is configured and native model selection is available |
-| No settings page or question card is available | Use the profile patch under Configuration (two steps) |
+| No settings page or question card is available | Use the profile patch under Configuration (selecting a model authorizes it) |
 
 ## Known limitations
 
-- `preset` selects where the policy applies. Live agents keep their preferences from activation. New activations read the saved preferences. The host records model authorization when a conversation is created.
+- `preset` selects where the policy applies. The gate reads a **configuration snapshot frozen at load time**: saving in the settings page does not affect live conversations — open a new conversation (the same rule as host authorization applying only to new conversations).
+- The host's `list_subagent_models` shows the authorization range, which may be larger than the models this plugin lets you name; delegation only uses the plugin configuration.
 - A second opinion is prompt guidance, not enforcement: "needs review" is not an escalation reason by default, and the expert route is named only when the reviewed item is complex enough. It reduces shared blind spots; it does not guarantee finding every error.
 - `texts.*` preserves custom guidance. Check it for calls to retired control tools when upgrading.
 - Team formation guidance is a prompt. The main model decides whether and how to act on it.
@@ -335,7 +343,7 @@ Current verification counts (CI runs the same commands on every push / PR, see `
 
 | Check | Result |
 |---|---|
-| fixture | **158** assertions, `failed: 0` |
+| fixture | **165** assertions, `failed: 0` |
 | Python driver | **7** test cases, `OK` |
 | Public-profile smoke | **8** assertions, `failed: 0` |
 

@@ -135,7 +135,7 @@ await check('干净配置: executor 未配置 → error 文案逐字匹配，且
   });
   entry.apply(host.fakeCtx, entry.Config({ enabled: true }));
   const expected =
-    'dsh-submodel: config.executor.provider/model 未配置，自动委派不可用；可调用 `configure_submodel` 自动配置或按 README 两步配置';
+    'dsh-submodel: config.executor.provider/model 未配置，自动委派不可用；可调用 `configure_submodel` 自动配置或按 README 的「配置」一节手动配置';
   assertEqual(host.logs.error, [expected], 'executor 未配置必须且只记一条 error（并指向自动配置向导）');
 });
 

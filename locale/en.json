@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "Subagent model settings",
-    "description": "Order cost-effective and expert models, add purpose notes, and choose when to remind or switch models. Manage permissions separately in Subagent settings.",
+    "description": "Order cost-effective and expert models, add purpose notes, and choose when to remind or switch models. Selected models are added to the Subagent allowlist automatically.",
     "detail": "docs/plugin-detail.md"
   }
 }
