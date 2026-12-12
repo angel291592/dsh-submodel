@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "Subagent model settings",
-    "description": "Order cost-effective and expert models, add purpose notes, and choose when to remind or switch models. Selected models are added to the Subagent allowlist automatically.",
+    "description": "Route DSH subagent tasks by strength and put multiple plans to work. In Plugins → Subagent model settings, order your connected providers and models in the cost-effective or expert group. Add notes like frontend UI, backend logic, or research. Selecting models authorizes them for new conversations after you save. Under Usage reminders, turn on Switch models after failure to try the next entry in the same group on eligible failures such as rate limits. This doesn't switch the main model or track quota balances or resets. A backup provider receives the task and may charge for it.",
     "detail": "docs/plugin-detail.md"
   }
 }

@@ -1,17 +1,17 @@
 # 派活模型设置 · Subagent model settings
 
-给 DSH 官方 subagent 加一层按能力派活：有客观对错的执行块（跑测试、构建、CI、批量取证、整理）下放到便宜的执行档，架构级判断与复杂逻辑升级给专家组；每个模型可写一句用途备注，主脑按特长点名。策略正文不含任何渠道或模型名。
+**给多个套餐排好备选，给不同任务挑对模型。** `dsh-submodel` 是 DeepSeek Harness（DSH）的多渠道、多模型路由插件，只管派给子代理的工作。
 
-Capability-based routing for the official subagent: objectively checkable execution (tests, builds, CI, batch evidence gathering, tidying) goes to the cheap executor route, while architecture-level judgment escalates to the expert group. Each model can carry a one-line note so the main model picks by strength. The policy text carries no provider or model names.
+**Give your plans a backup and pick the right model for each job.** `dsh-submodel` is a multi-provider, multi-model routing plugin for delegated work in DeepSeek Harness (DSH).
 
----
+- **多套餐接力 · Subscription failover**：同一模型的不同渠道，可以排在同一组。遇到符合条件的限流等失败时，可尝试下一位。5 小时限额只是使用场景，插件不读套餐额度或重置时间。
 
-分别给性价比模型和专家模型排序，写下什么任务适合用它。列表会标出每个模型所属渠道，同一个模型来自不同渠道也能分清。主模型可按用途选择起点，自动换模型时只向组内下一位尝试。选中的模型会自动加入「子代理」允许列表；派活只认这里配置的模型。
+  Order the same model across providers in one group. Eligible failures such as rate limits can move to the next entry. A 5-hour quota is a use case, not a timer or balance the plugin tracks.
+- **按特长派活 · Model specialization**：给你认可的模型写上「前端界面」「后端逻辑」「报告写作」等备注，供主模型按任务选择，不是强制绑定。
 
-Order the cost-effective and expert models, and write a short purpose for each. The list shows each model's channel, so the same model served by different channels stays distinct. The main model can pick a starting point; automatic switching moves to the next model in that group. Selected models are added to the Subagent allowlist automatically; delegation only uses the models configured here.
+  Notes such as “frontend UI,” “backend logic,” or “report writing” guide the main model's choices; they are not fixed rules.
+- **日常任务降本 · Lower-cost routine work**：测试、检索和资料整理可交给性价比模型；复杂判断和终稿由主模型把关，必要时请专家协助。实际省多少取决于用量、单价和套餐。
 
----
+  Send tests, searches, and source organization to cost-effective models. Keep complex decisions and final drafts with the main model, with expert help when needed. Savings depend on usage, pricing, and plans.
 
-项目主页、更新日志与问题反馈：[github.com/angel291592/dsh-submodel](https://github.com/angel291592/dsh-submodel)
-
-Project home, changelog and issue tracker: [github.com/angel291592/dsh-submodel](https://github.com/angel291592/dsh-submodel)
+项目主页、安装说明与更新日志 · Project home, install guide and changelog: [github.com/angel291592/dsh-submodel](https://github.com/angel291592/dsh-submodel)

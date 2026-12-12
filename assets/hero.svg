@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1280" height="300" viewBox="0 0 1280 300" role="img" aria-labelledby="hero-title hero-desc">
-  <title id="hero-title">dsh-submodel — delegation routing policy for the official subagent</title>
-  <desc id="hero-desc">A main model sends verifiable work to an executor route and hard problems to expert routes.</desc>
+  <title id="hero-title">dsh-submodel — model routing and provider failover for DeepSeek Harness</title>
+  <desc id="hero-desc">Choose subagent models by strength. Each group can try its next entry after an eligible failure.</desc>
   <defs>
     <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
       <stop offset="0" stop-color="#0b1020"/>
@@ -39,8 +39,8 @@
 
   <g font-family="'Segoe UI','Helvetica Neue',Arial,sans-serif">
     <text x="64" y="138" fill="#f8fafc" font-size="56" font-weight="700" letter-spacing="-1.5">dsh-submodel</text>
-    <text x="66" y="180" fill="#94a3b8" font-size="22" letter-spacing="0.3">delegation routing policy for the official subagent</text>
-    <text x="66" y="220" fill="#64748b" font-size="16" letter-spacing="0.2">install once · route by intent · authorize once</text>
+    <text x="66" y="180" fill="#cbd5e1" font-size="22" letter-spacing="0.3">Multi-model routing for DeepSeek Harness</text>
+    <text x="66" y="220" fill="#94a3b8" font-size="16" letter-spacing="0.2">Pick by strength · keep a backup provider</text>
   </g>
 
   <line x1="624" y1="44" x2="624" y2="256" stroke="#ffffff" stroke-opacity="0.07"/>

@@ -1,29 +1,20 @@
 # dsh-submodel
 
-**Capability-based delegation for DSH: save on routine work, never on judgment.**
+**Multi-model routing for DeepSeek Harness (DSH): give your subscriptions a backup and put each model's strengths to work.**
 
-A strong model should not be a search engine, and a cheap model should not make architecture calls. dsh-submodel adds a configurable cross-model routing layer in front of the official `subagent`: **objectively checkable execution goes to the executor route, complex judgment escalates to the expert group.** Give each model a one-line note about what it is good for and the main model picks by strength instead of price. The policy text ships with no provider or model names — you configure the routes.
+If you already pay for several AI subscriptions or API plans, you don't have to pick a model by hand for every task. `dsh-submodel` helps DSH choose models for delegated work: order your preferred channels and backups, then describe what each model does well, from frontend and backend work to research and writing.
 
-| What the task looks like | Default route | Why |
-|---|---|---|
-| Tests, builds, CI, deploys; multi-file evidence gathering; batch retrieval and tidying | Executor route (cheap model) | Objectively checkable — a mistake is visible |
-| Architecture calls, cross-module contracts, concurrency and ordering, irreversible changes, key code and final writing | Main model / expert group (strong model) | Expensive to get wrong; not where to save |
-| A second opinion on an architecture-level conclusion | **Another model** in the expert group | A model re-reading itself tends to circle the same blind spot |
+| What you need | How to set it up |
+|---|---|
+| **Subscription failover**: one plan hits its 5-hour usage limit | Put the same model from different providers, or different models that can stand in for each other, in the same group. Turn on **Switch models after failure** to try the next entry on [eligible failures](#usage-reminders-and-automatic-switching). The plugin does not read plan balances or reset times, or switch on a timer. |
+| **A specialist for each job**: different models for frontend and backend | Label model A “frontend UI and interaction” and model B “backend logic and architecture.” For office work, use notes such as “organize sources” and “final report writing.” The main model uses your notes as guidance, not as hard rules. |
+| **Lower costs without handing off the hard calls** | Send checkable work like tests, searches, and data extraction to cost-effective models. Keep architecture, key code, and final writing with the main model, and ask a different expert for a second opinion when it matters. |
 
-> **What it solves**
-> - **Cheaper without getting weaker**: only objectively checkable execution is delegated; understanding, judgment, key code and final writing stay on the strong model. It saves tokens, not judgment.
-> - **By strength, not by price**: one note per model (prefer for code / architecture calls / independent review) lets the main model name the right one instead of always taking the cheapest.
-> - **A second opinion when it matters**: name a different model's subagent to review architecture-level conclusions — it cannot guarantee catching every error, but it is one more input than a model re-reading itself.
-> - **Both directions**: a strong main model pushes execution down; a cheap one escalates when out of its depth. Delegated subagents cannot delegate again.
-> - You configure the `provider/model` behind each route; the policy text carries no provider or model names.
-
-Why tier at all: in one of the author's own expert-session usage analyses, **low-judgment steps were about 60% of tokens**, with step-by-step file reading and repeated retrieval as the biggest part — hand those out and the strong model's time goes to judgment.
-
-Verifiable: every push runs **165 assertions** plus CI; npm releases go through Trusted Publishing (no long-lived token), and compatibility is listed per DSH version. **From 1.0.0, releases follow [semantic versioning](https://semver.org/): 1.x keeps saved configuration and existing workflows working.**
+[中文](README.md) | **English**
 
 One-line install: `dsh plugin --profile <your-profile> add dsh-submodel`
 
-![dsh-submodel: the main model routes work to an executor route or expert routes](https://raw.githubusercontent.com/angel291592/dsh-submodel/main/assets/hero.svg)
+![dsh-submodel: pick DSH subagent models by strength and try the next provider or model in the group on eligible failures](https://raw.githubusercontent.com/angel291592/dsh-submodel/main/assets/hero.svg)
 
 [![npm version](https://img.shields.io/npm/v/dsh-submodel.svg)](https://www.npmjs.com/package/dsh-submodel)
 [![npm downloads](https://img.shields.io/npm/dm/dsh-submodel.svg)](https://www.npmjs.com/package/dsh-submodel)
@@ -32,19 +23,14 @@ One-line install: `dsh plugin --profile <your-profile> add dsh-submodel`
 [![ci](https://github.com/angel291592/dsh-submodel/actions/workflows/ci.yml/badge.svg)](https://github.com/angel291592/dsh-submodel/actions/workflows/ci.yml)
 [![Awesome DSH Plugin](https://awesome-dsh-plugin.com/badge.svg)](https://awesome-dsh-plugin.com/p/angel291592/dsh-submodel/)
 
-**Current release 1.2.0** · this version: selecting a model authorizes it for delegation, and delegation can only name the models configured here · [full changelog](CHANGELOG.md)
-
-[中文](README.md) | **English**
-
-Open **Plugins → Subagent model settings** to order the cost-effective and expert model groups and add a note about what each model is good for; the list shows each model's channel. The main model can choose where to start. With automatic switching enabled, eligible failures move forward from that choice. DSH manages providers and credentials; models selected here are added to the Subagent allowlist automatically.
+**1.2.1** · Clearer guidance on provider failover, model specialization, and costs; no change to delegation behavior · [full changelog](CHANGELOG.md)
 
 ## Who it is for
 
-- You already use **DSH** and have access to two or more model tiers (for example a cheap executor plus one strong expert model).
-- Your main agent spends most of its time on **routine work** — running tests, small fixes, retrieval, tidying — billed at the expensive tier.
-- You still want architecture calls and hard logic review decided by the strong model, rather than switching everything to the cheap one.
+- **You use multiple AI plans** and want to make better use of the plans you already have, with an ordered backup when a preferred route is temporarily unavailable. This is a **fallback chain for delegated tasks**, not a quota manager or a general-purpose API gateway. It doesn't switch the main conversation's model.
+- **You want different models for different jobs.** You know which models you prefer for frontend, backend, architecture, analysis, or writing and want to combine those strengths. A cost-effective group alone is enough if you only want to delegate checkable work.
 
-A single model tier works too: without an expert group, it only routes verifiable execution to the executor route.
+**How much could it save?** Compared with doing everything on an expensive model, savings depend on how much work you can move, relative prices, and additional requests. Here is a **hypothetical pay-as-you-go example, not a measured result**: start with a $100 bill; move the work that used to cost $90 to a model charging one tenth as much at the same billable usage. That portion costs $9, for a total of $19, or 81% less. This excludes fixed subscription fees and extra delegation or retry costs. Check your actual bill.
 
 <details>
 <summary>Contents</summary>
@@ -71,8 +57,10 @@ A single model tier works too: without an expert group, it only routes verifiabl
 ```bash
 dsh plugin --profile <your-profile> add dsh-submodel   # 1. install
 dsh --profile <your-profile>                           # 2. start (restart the profile after adding)
-# 3. pick models in Subagent model settings (that also authorizes them); or call configure_submodel
+# 3. Open Plugins → Subagent model settings. Set up your providers in DSH first.
 ```
+
+Add your preferred models and backups to **Cost-effective models** or **Expert models**, order them, and add purpose notes. To let a backup take over after a failure, go to **Usage reminders → Switch models after failure**, select the group and set **Maximum number of model switches** above 0. Save and start a new conversation. Selected models are added to the Subagent allowlist automatically.
 
 > If it saves you tokens on routine work, a star on the repository is the most direct way to help others find it.
 > You can also share your routing setup in [Discussions](https://github.com/angel291592/dsh-submodel/discussions).
@@ -166,6 +154,8 @@ Full field reference:
 | `watchdog.maxRetries` | `1` | Maximum number of automatic retries per task, `0`–`2` |
 
 ## Usage reminders and automatic switching
+
+**Will a rate-limited subscription switch automatically?** The plugin may try the next provider if **Switch models after failure** is enabled for that group and the delegated task meets the conditions below. For example, hitting a 5-hour quota only triggers a switch if the provider reports a retryable rate limit and the host exhausts its retries, among the other conditions below. The plugin does not check plan usage or switch back on a timer when a quota resets.
 
 **Usage reminders** are off by default. They apply to selected groups of local subagents started through `delegate_task`. Usage comes from the reported totals; a single request can go over the reminder amount. Missing and explicitly zero usage are indistinguishable in the current host, so both count as unknown. The page shows the wait in seconds. At the end of that wait, it prompts you to stop the task yourself.
 
@@ -287,6 +277,8 @@ does not affect other prompt sections.
 `list_agents` shows the subagent tree. `send_message` confirms delivery. `wait_agent` waits for inbox input or a completion notice, and a timeout lets you return to other work. The Standard preset disables `interrupt_agent` by default. Enable it using the host's configuration guide, or stop tasks in the Subagent panel. Check the task's terminal record to confirm it stopped.
 
 ## Compatibility
+
+Since 1.0.0, releases follow [semantic versioning](https://semver.org/): 1.x keeps saved configuration and existing workflows compatible.
 
 | DSH version | Verification |
 |---|---|

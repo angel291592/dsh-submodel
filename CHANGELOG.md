@@ -2,6 +2,16 @@
 
 本包是作者自建路由插件策略层的公版化产物；公开名定为 `dsh-submodel`。
 
+## 1.2.1（2026-12-12）
+
+**多个套餐有备选，不同任务用不同模型。** 这次更新的是插件介绍和上手指南，派活、自动换模型和已保存的设置都不变。
+
+- **多渠道接力**：把常用模型和备选按顺序排在同一组。开启「失败后换下一位」后，符合条件的限流等失败会尝试下一位。插件不读取套餐额度或重置时间，也不切换主会话模型。
+- **按特长分工**：用「前端界面」「后端逻辑」「报告写作」等备注帮主模型选人；把容易核对的日常工作交给性价比模型，复杂判断留给主模型或请专家协助。
+- 中英文介绍增加了配置步骤和按量计费算例，说明什么情况下能省钱，以及为什么实际账单因人而异。
+
+**Give your AI plans a backup and pick models by strength.** This is a documentation and discovery update. Delegation, fallback behavior, and saved settings are unchanged. The [English guide](https://github.com/angel291592/dsh-submodel/blob/v1.2.1/README.en.md) explains setup, limitations, and a worked cost example.
+
 ## 1.2.0（2026-12-11）
 
 **选中模型即授权，派活也只能点名配置内的模型。** 设置页添加/保存模型时自动写入宿主「子代理」允许列表；原生 `subagent` 与 `delegate_task` 的显式点名都必须落在插件配置的两组列表内（含旧备选链）。首次配置向导不再单独询问授权。
