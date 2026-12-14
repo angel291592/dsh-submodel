@@ -299,6 +299,16 @@ python -m unittest discover -s tests/unit       # Python 驱动（包根执行�
 node tests/unit/public-profile-smoke.mjs        # 干净用户配置的确定性冒烟
 ```
 
+需要在隔离环境里验证插件、又不打断日常开发用的 DSH Desktop 时，可以使用仓库里的 Docker 测试环境（容器内运行真实 DSH Web，插件来自当前仓库，测试配置与会话保存在独立数据卷）：
+
+```powershell
+pwsh scripts/dsh-docker.ps1 up      # 启动隔离的 DSH Web，按输出的本机链接在浏览器打开
+pwsh scripts/dsh-docker.ps1 refresh # 改完插件后重建测试容器（保留测试配置与会话）
+pwsh scripts/dsh-docker.ps1 verify  # 离线自检：确认插件能在真实 DSH Web 中加载
+```
+
+详见 [tests/docker/README.md](tests/docker/README.md)。
+
 当前验证计数（CI 在每次 push / PR 跑同一组命令，见 `.github/workflows/ci.yml`）：
 
 <!-- 验证计数：fixture / Python / smoke 三处数字集中在这里；实测有出入时只改本表。 -->

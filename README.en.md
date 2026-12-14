@@ -331,6 +331,16 @@ python -m unittest discover -s tests/unit       # Python driver (run from the pa
 node tests/unit/public-profile-smoke.mjs        # deterministic smoke test with a clean user config
 ```
 
+To verify the plugin in an isolated DSH Web instance without interrupting the DSH Desktop you use for daily work, use the repository's Docker test environment (a real DSH Web host in a container, the plugin comes from the current repository, and test settings and sessions live in a dedicated volume):
+
+```powershell
+pwsh scripts/dsh-docker.ps1 up      # start the isolated DSH Web; open the local link it prints
+pwsh scripts/dsh-docker.ps1 refresh # rebuild the test container after plugin changes (keeps test settings and sessions)
+pwsh scripts/dsh-docker.ps1 verify  # offline check that the plugin loads in a real DSH Web host
+```
+
+See [tests/docker/README.md](tests/docker/README.md) for details.
+
 Current verification counts (CI runs the same commands on every push / PR, see `.github/workflows/ci.yml`):
 
 <!-- verification counts: fixture / Python / smoke numbers live only in this table; update here if measurements differ. -->
