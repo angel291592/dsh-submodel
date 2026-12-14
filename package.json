@@ -1,6 +1,6 @@
 {
   "name": "dsh-submodel",
-  "version": "1.2.2",
+  "version": "1.2.3",
   "description": "Multi-model routing for DeepSeek Harness subagents: ordered provider failover, task-specific specialists, and lower-cost routine work. DSH 多模型路由：多套餐备选，按特长派活，常规任务降本。",
   "type": "module",
   "main": "lib/index.js",

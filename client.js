@@ -257,6 +257,14 @@ window.__ModuleLoader__.load({
     const equal = (left, right) => JSON.stringify(canonical(left)) === JSON.stringify(canonical(right));
     const sourceOf = (store) => ({ listen: callback => store.subscribe(callback), read: () => store.getSnapshot() });
     const isReady = (snapshot) => snapshot.status === 'ready' && snapshot.value && Number.isSafeInteger(snapshot.revision);
+    function modelCatalogCall(bound) {
+      const models = typeof bound?.get === 'function' ? bound.get('remote.models') : undefined;
+      if (typeof models?.catalog === 'function') return models.catalog();
+      const session = bound?.remote?.session
+        ?? (typeof bound?.get === 'function' ? bound.get('remote.session') : undefined);
+      if (typeof session?.modelCatalog === 'function') return session.modelCatalog();
+      return undefined;
+    }
     const text = (name, value, className = 'submodel-muted') => element('p', { className, key: name }, value);
     const button = (label, onClick, disabled, ariaLabel, extra = {}) => element('button', {
       type: 'button', onClick, disabled, ...(ariaLabel === undefined ? {} : { 'aria-label': ariaLabel }), ...extra,
@@ -517,7 +525,7 @@ window.__ModuleLoader__.load({
             error: error('maxRetries', 'invalidRetries'), onChange: val => update({ maxRetries: val }) }) : null) : null);
     }
 
-    function makeEditor({ form, authForm, mirror, generation, getRemote }) {
+    function makeEditor({ form, authForm, mirror, generation, getRemote, catalogCall }) {
       const snapshotSource = sourceOf(form);
       const authSource = sourceOf(authForm);
       const mirrorSource = sourceOf(mirror);
@@ -550,14 +558,21 @@ window.__ModuleLoader__.load({
               setCatalogState(didLoad(result) ? { status: result.value.failures?.length ? 'partial' : 'ready', value: result.value }
                 : { status: 'error' });
             };
-            Promise.resolve().then(() => withTimeout(remote.session.modelCatalog(), catalogTimeoutMs))
+            Promise.resolve().then(() => {
+              const pending = catalogCall();
+              if (pending === undefined) throw new Error('model catalog is unavailable');
+              return withTimeout(pending, catalogTimeoutMs);
+            })
               .then(accept, () => accept(undefined));
           };
           const off = remote.$on?.('llm/adapters-updated', refresh);
+          let offModels;
+          try { offModels = remote.$on?.('llm/models-updated', refresh); } catch {}
           refresh();
           return () => {
             cancelled = true;
             off?.();
+            offModels?.();
           };
         }, [epoch, catalogAttempt]);
         // A success note pins the save bar so it stays in view; let it go once it has been read.
@@ -773,6 +788,7 @@ window.__ModuleLoader__.load({
           updateEditor(makeEditor({
             form: forms.get('submodel'), authForm: forms.get('subagent-model-selection-settings'),
             mirror: forms.describe(), generation, getRemote: () => bound.remote,
+            catalogCall: () => modelCatalogCall(bound),
           }));
           return () => {
             updateEditor(undefined);

@@ -2,6 +2,37 @@
 
 本包是作者自建路由插件策略层的公版化产物；公开名定为 `dsh-submodel`。
 
+## 1.2.3（2026-12-14）
+
+**修掉在 DSH 0.3.0 上每轮报错的问题，并补齐 0.3.0 下的静默失灵点。** 同时保留 0.2.2-rc.5 起的旧版行为：按宿主接口是否存在分支，不按版本号判定；保存格式、配置项、默认范围与门外权限逻辑均不变。
+
+### 变更
+
+- **每轮崩溃修复**：`system-prompt/assemble` 替换自有段时改为保留宿主 section 的全部字段（`{ ...section, text, interpolate: false }`），不再丢弃 0.3.0 必需的 `order` 等字段；旧版 section 没有 `order` 时也不会凭空添加 `undefined` 键。
+- **本步工具可见性兼容**：同时支持旧版 `toolSet` 与 0.3.0 `toolStep.declares(definition)`；策略正文里的控制工具使用指引，以及团队队形自检在无 `agentTeams` 服务时的回退判断，在 0.3.0 不再恒空。
+- **自动配置向导门控**：`configure_submodel` 改为安装期判断 executor 是否已配置——0.3.0 已移除 `register(tool, { when })`，executor 已配置的会话不再注册该工具；旧版仍保留 `when` 动态隐藏。执行内的复查与 `REOPEN` 提示不变。
+- **嵌套委派与 `delegate_task`**：按存在性透传 `toolStep` 或 `toolSet`（不同时传、不凭空造键）；`delegate_task` 沿用原生 `subagent` 的 `host` 声明（旧版无此字段时不添加）；未授权路由识别同时兼容旧文案与 0.3.0 新文案；读取子代名字目录优先用 `sessionProjections.getProjections`，旧宿主回退 `snapshot`。
+- **看护兼容**：`sessionProjections` 读取兼容 `getProjections` / `snapshot`；`routeRecorded` 优先读 `subagentModelSelection.allowedRoutes()`，旧宿主回退 `stateOf`；`validRetry` 的工具核对在 `tools.executable` 缺失时回退 `tools.get('subagent', parent)`；0.3.0 上「失败后自动换下一位」不再静默退化成只提示人工。
+- **设置页模型目录**：优先经 `remote.models.catalog()` 取模型目录，旧宿主没有该接口时回退 `remote.session.modelCatalog()`（不把新 namespace 加进静态 inject）；同时订阅 `llm/models-updated` 与 `llm/adapters-updated` 两种刷新事件。
+
+### 为什么
+
+DSH 0.3.0 升级了系统提示词组装、工具步骤准入、工具注册参数、批量执行输入、投影读取、选模授权与设置页模型目录等宿主接口；插件不读取 DSH 包版本，只能按接口存在性分别兼容新旧宿主，同一份代码才能同时服务 `0.2.2-rc.5` 起的旧版与 `0.3.0-rc.2` 新版。保存格式、配置结构与既有行为边界不在本次改动范围内。
+
+### 验证
+
+- `node --check lib/index.js`、`node --check lib/delegation.js`、`node --check lib/watchdog.js`、`node --check client.js` → 全部退出 0
+- `node tests/unit/flash-routing-fixture.mjs ./lib` → **175** 条断言，`failed: 0`（新增：宿主 section 字段保真与旧版无 `order` 加键守护、新旧 `toolSet`/`toolStep` 渲染与控制工具指引、executor 已配置时不注册向导、`buildNestedCall` 的 `toolStep` 透传、`delegate_task` 的 `host` 透传、新旧未授权文案转译、新宿主看护改派、`teamFit` 的 `toolStep` 判定、设置页模型目录新旧回退）
+- `node tests/unit/public-profile-smoke.mjs` → **9** 条断言，`failed: 0`
+- `python -m unittest discover -s tests/unit` → **7** 个用例 `OK`
+
+### 已知限制与回滚
+
+- 自动配置向导的同会话边界：① 0.3.0 上「创建会话时未配置 executor、之后在同一会话内配置完成」时，`configure_submodel` 仍留在该会话工具表，但调用 `execute` 会返回 `REOPEN` 提示；② 旧版上「创建会话时已配置、之后清空 executor」不会在本会话重新出现向导。两种情况的新会话都正确。
+- 真实 0.3.0-rc.2 GUI：已按安装版 0.3.0-rc.2 源码逐项对齐并补齐兼容分支，离线门禁全绿；升级后的新会话真实 GUI 实测待确认。
+- 真实 0.2.2-rc.5 宿主本机不可复现，旧版路径由离线断言覆盖。
+- 回滚注意：降回 1.2.2 仅适用于旧版 DSH；0.3.0 用户不能降回 1.2.2，须留在 1.2.3 或更新版本。
+
 ## 1.2.2（2026-12-14）
 
 **同一个模型可以连派任意多个子代。** 修掉一个会把委派逼上旁路的缺陷：以前同一个「渠道 + 模型」连派到第 4 个子代就必然被宿主以重名拒绝，而且这条会话之后再也派不出去。只改命名逻辑（`lib/policy.js`、`lib/delegation.js`），保存格式、配置项与路由行为都不变。

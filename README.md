@@ -23,7 +23,7 @@
 [![ci](https://github.com/angel291592/dsh-submodel/actions/workflows/ci.yml/badge.svg)](https://github.com/angel291592/dsh-submodel/actions/workflows/ci.yml)
 [![Awesome DSH Plugin](https://awesome-dsh-plugin.com/badge.svg)](https://awesome-dsh-plugin.com/p/angel291592/dsh-submodel/)
 
-**1.2.2** · 同一个模型可以连派任意多个子代，名字不再撞车的上限 · [完整变更](CHANGELOG.md)
+**1.2.3** · 兼容 DSH 0.3.0：修掉每轮崩溃并补齐静默失灵点 · [完整变更](CHANGELOG.md)
 
 ## 它适合谁
 
@@ -254,6 +254,7 @@ DSH 原生 `subagent` 默认只允许子代理沿用父会话的路由；要让�
 |---|---|
 | `0.2.2-rc.5` | 安装版命令行开启隔离 Web 已验证设置页、派活和控制工具。桌面试装、npm 下载版命令行待验收 |
 | `0.2.3-alpha.2`（桌面 nightly 当时最新） | 已逐项核对本包用到的宿主与浏览器端接口均存在；隔离 CLI 安装并启动 Web 成功。设置页交互与真实派活尚未在 GUI 里实测 |
+| `0.3.0-rc.2` | 按安装版源码逐项对齐并补齐新旧两条兼容分支（section 字段、本步工具可见性、向导门控、嵌套委派、看护改派、设置页模型目录）；离线门禁全绿，升级后的真实 GUI 新会话实测待确认 |
 | `>0.2.2-rc.5` 的其他版本（含 0.3.x 及以后） | 声明兼容且**不设上限**，新版本默认放行、安装；未逐版验证，若日后宿主接口有破坏性变更再按实测收紧 |
 | `0.2.2-rc.1`–`rc.4` | 低于最低支持版本：可安装 `dsh-submodel@0.3.0`，或升级 DSH |
 
@@ -304,9 +305,9 @@ node tests/unit/public-profile-smoke.mjs        # 干净用户配置的确定性
 
 | 检查 | 结果 |
 |---|---|
-| fixture | **165** 条断言，`failed: 0` |
+| fixture | **175** 条断言，`failed: 0` |
 | Python 驱动 | **7** 个用例 `OK` |
-| 公共 profile 冒烟 | **8** 条断言，`failed: 0` |
+| 公共 profile 冒烟 | **9** 条断言，`failed: 0` |
 
 隔离 Web 验证使用本地模拟模型，覆盖保存与重开、冲突草稿、目录恢复、亮暗主题和键盘操作；连接刷新后的自动恢复、断线与目录请求超时另用 DOM 层验证（jsdom + React 真实渲染 `client.js`，以桩服务代替宿主）覆盖；也检查了官方控制工具和用量看护。真实 Desktop 配置与付费模型的组合未由这些检查验证。队形自检约束的是提示词，不保证模型逐字复述。
 

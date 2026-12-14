@@ -23,7 +23,7 @@ One-line install: `dsh plugin --profile <your-profile> add dsh-submodel`
 [![ci](https://github.com/angel291592/dsh-submodel/actions/workflows/ci.yml/badge.svg)](https://github.com/angel291592/dsh-submodel/actions/workflows/ci.yml)
 [![Awesome DSH Plugin](https://awesome-dsh-plugin.com/badge.svg)](https://awesome-dsh-plugin.com/p/angel291592/dsh-submodel/)
 
-**1.2.2** · Delegate to the same model as many times as you want; child names no longer hit a collision ceiling · [full changelog](CHANGELOG.md)
+**1.2.3** · DSH 0.3.0 compatibility: fixes the per-turn crash and the remaining silent failures · [full changelog](CHANGELOG.md)
 
 ## Who it is for
 
@@ -285,6 +285,7 @@ Since 1.0.0, releases follow [semantic versioning](https://semver.org/): 1.x kee
 |---|---|
 | `0.2.2-rc.5` | An isolated Web instance started with the installed CLI verified settings, delegation, and control tools. Desktop trial and the npm-distributed CLI remain to be verified |
 | `0.2.3-alpha.2` (latest desktop nightly at the time) | Every host and browser-side interface this package uses was checked against it; the isolated CLI installed the candidate and started the Web surface. The settings page and real delegation have not been exercised in a GUI |
+| `0.3.0-rc.2` | Aligned item by item against the installed release source with compatibility branches for old and new hosts (section fields, per-step tool visibility, wizard gating, nested delegation, watchdog failover, settings model catalog); offline gates pass, real GUI verification in a new conversation after upgrading is still pending |
 | Other versions above `0.2.2-rc.5` (including 0.3.x and later) | Declared compatible with **no upper bound**; newer releases are allowed and install by default. Not verified release by release; tighten only if a host interface actually breaks |
 | `0.2.2-rc.1`–`rc.4` | Below the minimum: install `dsh-submodel@0.3.0` for these hosts, or upgrade DSH |
 
@@ -336,9 +337,9 @@ Current verification counts (CI runs the same commands on every push / PR, see `
 
 | Check | Result |
 |---|---|
-| fixture | **165** assertions, `failed: 0` |
+| fixture | **175** assertions, `failed: 0` |
 | Python driver | **7** test cases, `OK` |
-| Public-profile smoke | **8** assertions, `failed: 0` |
+| Public-profile smoke | **9** assertions, `failed: 0` |
 
 Isolated Web verification used local synthetic models. It covered save and reopen, conflicting drafts, model-list recovery, light and dark themes, keyboard interaction, native control tools, and usage monitoring. Connection refreshes without a page reload, offline states and a stalled model-list request were covered separately by a DOM-level check (jsdom + React rendering the real `client.js` against stubbed host services). It did not exercise a personal Desktop profile or paid models. The team-formation prompt cannot guarantee verbatim compliance by a model.
 

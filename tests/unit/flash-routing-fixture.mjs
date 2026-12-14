@@ -731,11 +731,24 @@ await check('buildNestedCall: 批量形状 + arguments 是 JSON 文本 + agent/s
   assertEqual(nested.agent, 'ag');
   assert(!('parent' in nested) && !('rootCallId' in nested), '0.2.2 批量 API 没有 parent/rootCallId 通道');
 });
-await check('buildNestedCall: toolSet 仅在存在时透传', () => {
+await check('buildNestedCall: toolSet / toolStep 按存在性透传且不同时出现', () => {
   const withToolSet = delegation.buildNestedCall({ callId: 'C1', signal: 's', agent: 'a', toolSet: 'ts' }, {});
   assertEqual(withToolSet.toolSet, 'ts');
-  const without = delegation.buildNestedCall({ callId: 'C1', signal: 's', agent: 'a' }, {});
-  assert(!('toolSet' in without), '没有 toolSet 时不得凭空造一个');
+  assert(!('toolStep' in withToolSet), '旧宿主没有 toolStep 时不得加键');
+  const withToolStep = delegation.buildNestedCall({ callId: 'C1', signal: 's', agent: 'a', toolStep: 'step' }, {});
+  assertEqual(withToolStep.toolStep, 'step');
+  assert(!('toolSet' in withToolStep), '有 toolStep 时只传 toolStep');
+  const both = delegation.buildNestedCall({ callId: 'C1', signal: 's', agent: 'a', toolSet: 'ts', toolStep: 'step' }, {});
+  assertEqual(both.toolStep, 'step');
+  assert(!('toolSet' in both), '两者同时存在时只传 toolStep');
+  for (const outerExec of [
+    { callId: 'C1', signal: 's', agent: 'a' },
+    { callId: 'C1', signal: 's', agent: 'a', toolSet: null, toolStep: undefined },
+  ]) {
+    const without = delegation.buildNestedCall(outerExec, {});
+    assert(!('toolSet' in without), '没有 toolSet 时不得凭空造一个');
+    assert(!('toolStep' in without), '没有 toolStep 时不得凭空造一个');
+  }
 });
 await check('childDisplayName: 名字就是「模型 + 渠道」，放不下时依次让位', () => {
   // 1) 全名 + 全渠道刚好 32 位（当前实际用到的组合）。
@@ -815,6 +828,78 @@ await check('describeInnerFailure: 保留 message/info/content 的可读诊断',
 await check('describeInnerFailure: 空错误也要有兜底文本', () => {
   const text = delegation.describeInnerFailure({});
   assert(text.length > 0);
+});
+await check('describeInnerFailure: 新旧未授权路由文案都追加修复提示', () => {
+  for (const message of [
+    'provider "p" model "m" is not allowed for this Session',
+    'provider "p" model "m" is not allowed by the current subagent model selection setting',
+  ]) {
+    const text = delegation.describeInnerFailure({ isError: true, error: { message } });
+    assert(text.includes(message), `必须保留宿主原文：${message}`);
+    assert(text.includes('hint:') && text.includes('allowedModels') && text.includes('configure_submodel'),
+      `未授权路由必须追加修复提示：${message}`);
+  }
+});
+await check('createDelegateTool: 新旧宿主未授权路由文案都转成统一提示', async () => {
+  for (const message of [
+    'provider "p" model "m" is not allowed for this Session',
+    'provider "p" model "m" is not allowed by the current subagent model selection setting',
+  ]) {
+    const ctx = {
+      tools: {
+        execute: async () => ({
+          results: [{ callId: 'C1:delegate', result: { isError: true, error: { message }, content: [] } }],
+          additionalContexts: [],
+          concluded: false,
+        }),
+      },
+    };
+    const tool = delegation.createDelegateTool({
+      ctx,
+      nativeDefinition: nativeSubagentDefinition(),
+      executor: EXECUTOR,
+      logger: { info() {} },
+    });
+    const exec = {
+      callId: 'C1',
+      signal: undefined,
+      agent: {
+        id: 'a',
+        options: { model: 'example-main' },
+        session: rootSession(() => ({ id: 's1', config: { provider: 'fixture-main', model: 'example-main' } })),
+      },
+    };
+    let thrown;
+    try {
+      await tool.execute({ prompt: 'x' }, exec);
+    } catch (error) {
+      thrown = error;
+    }
+    assert(thrown !== undefined, `未授权路由必须抛出：${message}`);
+    assertEqual(
+      thrown.message,
+      'This model is not allowed for the current conversation. Check the subagent settings and start a new conversation.',
+      `新旧未授权文案必须转成同一条提示：${message}`,
+    );
+  }
+});
+await check('createDelegateTool: host 声明按原生定义透传', () => {
+  for (const nativeDefinition of [
+    { ...nativeSubagentDefinition(), host: 'independent' },
+    nativeSubagentDefinition(),
+  ]) {
+    const tool = delegation.createDelegateTool({
+      ctx: { tools: { execute: async () => ({ results: [] }) } },
+      nativeDefinition,
+      executor: EXECUTOR,
+      logger: { info() {} },
+    });
+    if (nativeDefinition.host === undefined) {
+      assert(!Object.hasOwn(tool, 'host'), '原生定义没有 host 时不得凭空添加 host 键');
+    } else {
+      assertEqual(tool.host, nativeDefinition.host, 'delegate_task 必须沿用原生 host 声明');
+    }
+  }
 });
 await check('createDelegateTool: 子调用 isError 时抛出（不当成功 value）', async () => {
   // 0.2.2 的批量返回值：{results:[{callId, result}]}；失败信息在 result 里。
@@ -1436,13 +1521,14 @@ await check('apply(enabled=true): 合格 standard root 只装 delegate_task（�
   assert(guards.length >= 1, '必须注册角色 guard');
   assert(disposedRegistrations.length === 0, '未卸载前不该有任何注册被回收');
   // 宿主 register 会校验 output.schema（非法即抛 JsonSchemaError）；这里按同一套子集守护。
-  assertEqual(registeredDefinitions.map(row => row.name), ['delegate_task', 'configure_submodel']);
+  assertEqual(registeredDefinitions.map(row => row.name), ['delegate_task'],
+    'executor 已配置时只注册 delegate_task（0.3.0 会忽略 register 的第二参数）');
   for (const definition of registeredDefinitions) {
     assertSupportedSchema(definition.parameters, `${definition.name}.parameters`);
     assertSupportedSchema(definition.output.schema, `${definition.name}.output.schema`);
   }
 });
-await check('assembly: variables 变量优先于 agent.options / 过期 header，换模即时切换正文', async () => {
+await check('assembly: section 字段保真 + 新旧步骤句柄渲染 + 换模即时切换正文', async () => {
   const assemblyListeners = [];
   const lookedUpServices = [];
   const disposedRegistrations = [];
@@ -1453,8 +1539,15 @@ await check('assembly: variables 变量优先于 agent.options / 过期 header�
     session: rootSession(() => accepted),
     options: { provider: 'stale-provider', model: 'stale-model' },
   };
+  const CONTROL_TOOLS = ['list_agents', 'send_message', 'wait_agent', 'interrupt_agent', 'list_subagent_models'];
+  const registry = new Map([
+    ['subagent', nativeSubagentDefinition()],
+    ...CONTROL_TOOLS.map(name => [name, { name }]),
+  ]);
   const tools = {
-    get: (name) => (name === 'subagent' ? nativeSubagentDefinition() : name === 'list_subagent_models' ? {} : undefined),
+    get: (name, agent, toolSet) => toolSet === undefined
+      ? registry.get(name)
+      : toolSet.view?.(agent)?.get(name),
     register: () => () => {},
     guard: () => () => {},
   };
@@ -1483,14 +1576,27 @@ await check('assembly: variables 变量优先于 agent.options / 过期 header�
   entry.apply(fakeCtx, entry.Config({ enabled: true, executor: EXECUTOR }));
   await new Promise((resolve) => setTimeout(resolve, 30));
   assertEqual(assemblyListeners.length, 1);
-  const unchangedSection = Object.freeze({ name: 'unrelated-section', text: 'unchanged' });
-  const makeAssembly = (variables) =>
-    Object.freeze({
-      variables: Object.freeze(variables),
-      sections: Object.freeze([Object.freeze({ name: 'tool:model-routing', text: '' }), unchangedSection]),
-    });
-  const expectedFor = (route) =>
-    policy.routingTextFor('root', route, { executor: EXECUTOR, experts: [], texts: { economize: '', boss: '', child: '' } });
+  const sentinel = Object.freeze({ marker: 'host-custom-field' });
+  const hostSection = Object.freeze({
+    name: 'tool:model-routing', text: '', order: 2850, complete: false, replacement: 'host-replacement',
+    retire: true, custom: sentinel,
+  });
+  const unchangedSection = Object.freeze({ name: 'unrelated-section', text: 'unchanged', order: 10 });
+  const makeAssembly = (variables) => Object.freeze({
+    variables: Object.freeze(variables),
+    sections: Object.freeze([hostSection, unchangedSection]),
+  });
+  const expectedFor = (route, visibleTools = []) => policy.routingTextFor('root', route, {
+    executor: EXECUTOR, experts: [], texts: { economize: '', boss: '', child: '' }, visibleTools,
+  });
+  const makeToolSet = (names) => ({
+    view: (scope) => new Map(scope === candidate ? names.map(name => [name, registry.get(name)]) : []),
+  });
+  const makeToolStep = (names) => ({
+    declares(definition) {
+      return names.some(name => registry.get(name) === definition);
+    },
+  });
   const listener = assemblyListeners[0];
 
   // assembly 变量是"GUI 即将发起的这笔请求"，必须压过 options 里的创建期旧值。
@@ -1499,17 +1605,79 @@ await check('assembly: variables 变量优先于 agent.options / 过期 header�
   assertEqual(boss.sections[0].text, expectedFor({ provider: 'fixture-main', model: 'example-main' }), 'assembly 变量必须覆盖 agent.options 的旧路由');
   assert(boss.variables === bossAssembly.variables && boss.sections[1] === unchangedSection, '不能修改变量或无关段');
   assertEqual(boss.sections[0].interpolate, false);
+  assertEqual(
+    Object.keys(boss.sections[0]).sort(),
+    ['complete', 'custom', 'interpolate', 'name', 'order', 'replacement', 'retire', 'text'],
+    '替换段必须保留全部宿主字段并只改 text/interpolate',
+  );
+  assertEqual(
+    [boss.sections[0].order, boss.sections[0].complete, boss.sections[0].replacement, boss.sections[0].retire],
+    [2850, false, 'host-replacement', true],
+    '宿主 section 的 order/complete/replacement/retire 必须原样保留',
+  );
+  assert(boss.sections[0].custom === sentinel, '宿主自定义字段引用必须保留');
+  assertEqual(hostSection.text, '', '输入冻结的 section 不得被原地修改');
+  assert(!Object.hasOwn(hostSection, 'interpolate'), '输入冻结的 section 不得被添加 interpolate');
+  for (const name of CONTROL_TOOLS) {
+    assert(!boss.sections[0].text.includes(name), `无步骤句柄时 visibleTools 为空，不得渲染 ${name}`);
+  }
+
+  // 旧宿主：本步准入集合通过 toolSet 传入。
+  const oldStep = await listener(bossAssembly, {
+    agent: candidate, scope: candidate, toolSet: makeToolSet(CONTROL_TOOLS),
+  }, async () => bossAssembly);
+  assertEqual(oldStep.sections[0].text, expectedFor({ provider: 'fixture-main', model: 'example-main' }, CONTROL_TOOLS),
+    '旧宿主 toolSet 必须还原本步可见的控制工具');
+  for (const name of CONTROL_TOOLS) {
+    assert(oldStep.sections[0].text.includes(`用 \`${name}`), `旧宿主正文必须包含 ${name} 使用指引`);
+  }
+  assert(oldStep.sections[0].custom === sentinel && oldStep.sections[1] === unchangedSection,
+    '旧宿主路径也必须保留宿主字段与无关段引用');
+
+  // 0.3.0：本步准入集合通过 toolStep.declares(definition) 判断。
+  const newStep = await listener(bossAssembly, {
+    agent: candidate, scope: candidate, toolStep: makeToolStep(CONTROL_TOOLS),
+  }, async () => bossAssembly);
+  assertEqual(newStep.sections[0].text, expectedFor({ provider: 'fixture-main', model: 'example-main' }, CONTROL_TOOLS),
+    '新宿主 toolStep 必须还原本步可见的控制工具');
+  for (const name of CONTROL_TOOLS) {
+    assert(newStep.sections[0].text.includes(`用 \`${name}`), `新宿主正文必须包含 ${name} 使用指引`);
+  }
+  const partialStep = await listener(bossAssembly, {
+    agent: candidate, scope: candidate, toolStep: makeToolStep(['list_agents', 'list_subagent_models']),
+  }, async () => bossAssembly);
+  assert(partialStep.sections[0].text.includes('用 `list_agents'), '已声明的控制工具必须显示');
+  assert(!partialStep.sections[0].text.includes('用 `send_message'), '未声明的控制工具不得显示');
+  const hiddenStep = await listener(bossAssembly, {
+    agent: candidate, scope: candidate, toolStep: makeToolStep(['list_agents']),
+  }, async () => bossAssembly);
+  assert(hiddenStep.sections[0] === hostSection && hiddenStep.sections[0].text === '',
+    'toolStep 未声明 list_subagent_models 时策略段不渲染');
+
+  // 旧宿主 section 没有 order：替换后也不得凭空添加 order 键（避免 order: undefined 崩溃同源形态）。
+  const legacySection = Object.freeze({ name: 'tool:model-routing', text: 'legacy' });
+  const legacyAssembly = Object.freeze({
+    variables: Object.freeze({ provider: 'fixture-main', model: 'example-main' }),
+    sections: Object.freeze([legacySection]),
+  });
+  const legacy = await listener(legacyAssembly, { agent: candidate, scope: candidate }, async () => legacyAssembly);
+  assertEqual(legacy.sections[0].text, expectedFor({ provider: 'fixture-main', model: 'example-main' }));
+  assert(!Object.hasOwn(legacy.sections[0], 'order'), '旧宿主 section 没有 order 时不得凭空添加');
+  assertEqual(legacySection.text, 'legacy', '旧宿主输入 section 不得被原地修改');
 
   // 同一条 listener：换到经济路由后立刻切 economize 正文（不需要重新安装）。
   accepted = { id: candidate.id, config: { provider: 'fixture-account', model: 'deepseek-flash' } };
   const economizeAssembly = makeAssembly({ provider: 'fixture-account', model: 'deepseek-flash' });
-  const economize = await listener(economizeAssembly, { agent: candidate, scope: candidate }, async () => economizeAssembly);
+  const economize = await listener(economizeAssembly, {
+    agent: candidate, scope: candidate, toolStep: makeToolStep(CONTROL_TOOLS),
+  }, async () => economizeAssembly);
   assertEqual(
     economize.sections[0].text,
-    expectedFor({ provider: 'fixture-account', model: 'deepseek-flash' }),
+    expectedFor({ provider: 'fixture-account', model: 'deepseek-flash' }, CONTROL_TOOLS),
     '换到经济路由必须立即切 economize 正文',
   );
   assert(economize.sections[1] === unchangedSection, '换模不能修改无关段');
+  assert(economize.sections[0].custom === sentinel, '换模不能丢宿主字段');
   assert(!lookedUpServices.includes('sessionController'), '不得再依赖 0.2.2 不存在的 sessionController 死通道');
 });
 await check('schema 子集守护：能抓住旧的非法写法（否则该守护形同虚设）', () => {
@@ -2699,26 +2867,34 @@ function monitorFixture(options = {}) {
     fallbacks: [{ primary: WATCH_PRIMARY, alternatives: options.choices ?? [WATCH_BACKUP] }],
     modelGroups: options.modelGroups && structuredClone(options.modelGroups),
   };
+  const sessionProjections = options.newHost
+    ? {
+        getProjections: session => ({ values: { tokenUsage: session.usage } }),
+        onChanged: callback => on('usage', callback),
+      }
+    : {
+        snapshot: session => ({ values: { tokenUsage: session.usage } }),
+        stateOf: () => options.unrecorded ? null : allowedModels,
+        onChanged: callback => on('usage', callback),
+      };
   const services = {
     agents: { get: id => id === parent.id ? parent : children.get(id) },
     subagents: { namesOf: child => ({ self: child.name }) },
-    sessionProjections: {
-      snapshot: session => ({ values: { tokenUsage: session.usage } }),
-      stateOf: () => options.unrecorded ? null : allowedModels,
-      onChanged: callback => on('usage', callback),
-    },
+    sessionProjections,
     settings: { describe: () => [{ ns: policy.HOST_SELECTION_ENTRY_ID, value: grant }] },
     llm: { listModels: async (provider) => options.listModels ? await options.listModels() :
       allowedModels.filter(row => row.provider === provider).map(row => ({ id: row.model })) },
   };
-  const ctx = { on, get: name => services[name], tools: {
-    executable: () => definition,
-    async execute(input) {
-      calls.push(input);
-      if (options.execute) return options.execute(input);
-      return { results: [{ callId: input.calls[0].id, result: { isError: true } }] };
-    },
-  } };
+  if (options.newHost) services.subagentModelSelection = { allowedRoutes: () => grant.enabled ? allowedModels : [] };
+  const execute = async (input) => {
+    calls.push(input);
+    if (options.execute) return options.execute(input);
+    return { results: [{ callId: input.calls[0].id, result: { isError: true } }] };
+  };
+  const tools = options.newHost
+    ? { get: (name, scope) => (name === 'subagent' && scope === parent ? definition : undefined), execute }
+    : { executable: () => definition, execute };
+  const ctx = { on, get: name => services[name], tools };
   const caller = new AbortController();
   const watchdog = installWatchdog({ ctx, parent, config, nativeDefinition: definition, modelGroups: options.modelGroups, clock });
   function begin(name, route = WATCH_PRIMARY, tier = 'expert') {
@@ -2783,12 +2959,31 @@ await check('看护只接受全四桶和安全整数，小于阈值的自然失�
   world.watchdog.finish(ticket, run.receipt);
   await flush();
   assertEqual(world.calls.length, 1);
-  const [{ calls: [call], toolSet }] = world.calls;
+  const batch = world.calls[0];
+  const { calls: [call], toolSet } = batch;
   const replacement = JSON.parse(call.arguments);
   assertEqual([call.name, replacement.provider, replacement.model], ['subagent', WATCH_BACKUP.provider, WATCH_BACKUP.model]);
   assertEqual(replacement.prompt, 'task');
   assertEqual(toolSet, undefined);
+  assert(!Object.hasOwn(batch, 'toolStep') && !Object.hasOwn(batch, 'toolSet'), '改派批次无步骤句柄时不得携带步骤准入键');
   assert(!Object.hasOwn(replacement, 'reasoning_effort'));
+  world.assertClean();
+});
+
+await check('看护新宿主：getProjections + tools.get + allowedRoutes 下仍自动改派一次', async () => {
+  const world = monitorFixture({ newHost: true });
+  const ticket = world.begin('ordinary');
+  const run = world.childFor(ticket);
+  world.watchdog.finish(ticket, run.receipt);
+  run.usage();
+  run.fail();
+  await flush();
+  assertEqual(world.calls.length, 1, '新宿主接口下失败后仍必须自动改派一次');
+  const batch = world.calls[0];
+  assert(!Object.hasOwn(batch, 'toolStep') && !Object.hasOwn(batch, 'toolSet'), '改派批次不得携带多余键');
+  const replacement = JSON.parse(batch.calls[0].arguments);
+  assertEqual([replacement.provider, replacement.model], [WATCH_BACKUP.provider, WATCH_BACKUP.model]);
+  assertEqual(replacement.prompt, 'task');
   world.assertClean();
 });
 
@@ -3279,6 +3474,26 @@ await check('入口：工具已注册但本步未获准 / 空工具集合 → �
     fitHost.services.agentTeams = teams;
   }
 });
+await check('入口：新宿主 toolStep.declares 判定本步队形工具（真显示 / 假隐藏）', () => {
+  const teams = fitHost.services.agentTeams;
+  delete fitHost.services.agentTeams;
+  try {
+    const visibleStep = {
+      ...fitAssembly,
+      toolStep: {
+        declares(definition) {
+          assert(definition === fitHost.boardTool, 'declares 必须收到两参注册表返回的工具定义');
+          return true;
+        },
+      },
+    };
+    assertEqual(fitSectionText(visibleStep), FIT_TEXT, 'toolStep.declares 为真时显示');
+    const hiddenStep = { ...fitAssembly, toolStep: { declares: () => false } };
+    assertEqual(fitSectionText(hiddenStep), '', '两参注册表存在但 declares 为假时仍隐藏');
+  } finally {
+    fitHost.services.agentTeams = teams;
+  }
+});
 await check('入口：团队服务抛错时仍按本步工具集合判断，回退查询失败也不影响组装', () => {
   fitHost.services.agentTeams = {
     isEnabled() {
@@ -3312,7 +3527,7 @@ function loadClientInternals() {
   assert(returnAt >= 0, 'client.js 的模块返回结构已变化：找不到 return 标记');
   const eol = clientSource.includes('\r\n') ? '\r\n' : '\n';
   const instrumented = clientSource.slice(0, returnAt)
-    + `return {${eol}      __clientForTest: { directoryOf, watchdogFields, readinessOf, dictionaries, keyOf, modeLabels, statusTones },${eol}      `
+    + `return {${eol}      __clientForTest: { directoryOf, watchdogFields, readinessOf, dictionaries, keyOf, modeLabels, statusTones, modelCatalogCall },${eol}      `
     + clientSource.slice(returnAt + 'return {'.length);
   const react = {
     createElement: () => null,
@@ -3359,6 +3574,61 @@ await check('设置页模型标签：同名模型按渠道区分且互不覆盖'
 await check('设置页模型标签：渠道显示名缺失时回退到渠道 id', () => {
   const rows = clientDirectoryOf({ groups: [{ id: 'chan-a', models: [{ id: 'model-one', name: 'Model One' }] }] });
   assertEqual(rows.map((row) => row.label), ['Model One · chan-a']);
+});
+await check('设置页模型目录：新宿主优先 remote.models.catalog，旧宿主回退 remote.session.modelCatalog', () => {
+  const modelCatalogCall = clientInternals.modelCatalogCall;
+  assert(typeof modelCatalogCall === 'function', 'client.js 未暴露模型目录调用选择函数');
+  const catalogResult = Promise.resolve({ ok: true, value: { groups: [] } });
+  const sessionResult = Promise.resolve({ ok: true, value: { groups: [] } });
+  const newCalls = [];
+  const newBound = {
+    get: (name) => {
+      newCalls.push(name);
+      return name === 'remote.models' ? {
+        catalog: () => {
+          newCalls.push('catalog');
+          return catalogResult;
+        },
+      } : undefined;
+    },
+    remote: {
+      session: {
+        modelCatalog: () => {
+          newCalls.push('session.modelCatalog');
+          return sessionResult;
+        },
+      },
+    },
+  };
+  assert(modelCatalogCall(newBound) === catalogResult, '新宿主必须返回 remote.models.catalog() 的 Promise');
+  assertEqual(newCalls, ['remote.models', 'catalog'], '新宿主优先调用 remote.models.catalog，不再碰旧接口');
+
+  const oldCalls = [];
+  const oldBound = {
+    get: (name) => {
+      oldCalls.push(name);
+      return undefined;
+    },
+    remote: {
+      session: {
+        modelCatalog: () => {
+          oldCalls.push('session.modelCatalog');
+          return sessionResult;
+        },
+      },
+    },
+  };
+  assert(modelCatalogCall(oldBound) === sessionResult, '旧宿主没有 remote.models 时必须回退 remote.session.modelCatalog()');
+  assertEqual(oldCalls, ['remote.models', 'session.modelCatalog']);
+
+  const viaGet = {
+    get: (name) => (name === 'remote.session' ? { modelCatalog: () => sessionResult } : undefined),
+  };
+  assert(modelCatalogCall(viaGet) === sessionResult, '缺少 bound.remote.session 时应尝试 bound.get("remote.session")');
+  assertEqual(modelCatalogCall({}), undefined, '接口都缺失时返回 undefined');
+  assertEqual(modelCatalogCall({ get: () => undefined }), undefined, 'get 返回 undefined 时返回 undefined');
+  assertEqual(modelCatalogCall(undefined), undefined, 'bound 缺失时返回 undefined 不抛');
+  assertEqual(modelCatalogCall(null), undefined, 'bound 为 null 时返回 undefined 不抛');
 });
 
 // ── 14. 设置页引导：提醒模式只露出用得到的数值；派活一览说清还缺什么；中英文案齐备 ──────
