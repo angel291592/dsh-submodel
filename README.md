@@ -23,7 +23,7 @@
 [![ci](https://github.com/angel291592/dsh-submodel/actions/workflows/ci.yml/badge.svg)](https://github.com/angel291592/dsh-submodel/actions/workflows/ci.yml)
 [![Awesome DSH Plugin](https://awesome-dsh-plugin.com/badge.svg)](https://awesome-dsh-plugin.com/p/angel291592/dsh-submodel/)
 
-**1.2.1** · 更清楚地说明多渠道备选、按特长分工和成本边界；派活行为不变 · [完整变更](CHANGELOG.md)
+**1.2.2** · 同一个模型可以连派任意多个子代，名字不再撞车的上限 · [完整变更](CHANGELOG.md)
 
 ## 它适合谁
 
@@ -181,7 +181,8 @@ DSH 原生 `subagent` 默认只允许子代理沿用父会话的路由；要让�
   启动成功时原样返回 `{kind: 'activation', name}`。`name` 可用于查看或发信。结果由宿主在子任务结束后通知。
   子代理的 `name` 由插件按**模型 + 渠道**拼成（例如 `deepseek-v4-1-flash-opencode-go2`；点号、空格、括号都会归一成连字符），
   所以子代理列表的灰色小字里直接看得出是哪个模型、走的哪条渠道。`delegate_task` 不再接受调用方指定名字——
-  标题已经说明了这次在干什么，那行留给路由信息；名字超出宿主 32 位上限或撞名时，自动让位并追加序号重试。
+  标题已经说明了这次在干什么，那行留给路由信息。宿主要求同一父会话内子代名字唯一，插件派活前会先读一遍已有子代、
+  直接取下一个空号（`-1`、`-2`…），所以同一个模型可以连着派很多个；名字超出宿主 32 位上限时自动让位。
   不确定有哪些可用路由时先调 `list_subagent_models`；它列的是宿主授权范围，可能多于插件配置里可点名的模型——派活只认插件里配置的那些。
 
 两个典型用法：

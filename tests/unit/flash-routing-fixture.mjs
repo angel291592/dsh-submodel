@@ -764,6 +764,28 @@ await check('childDisplayName: 名字就是「模型 + 渠道」，放不下时�
   // 7) lead 是根代理保留名。
   assertEqual(policy.childDisplayName({ provider: '', model: 'lead' }), 'agent-lead');
 });
+await check('freeChildName: 在已占用的号之外取下一个空号（不再靠撞墙）', () => {
+  const route = { provider: 'opencode-go2', model: 'deepseek-v4.1-flash' };
+  const base = policy.childDisplayName(route);
+  // 没人占用 → 基础名。
+  assertEqual(policy.freeChildName(route), base);
+  // 宿主目录里已有的名字要跳过；序号按 childDisplayName 自己的让位规则算，不能字符串拼。
+  const taken = new Set([0, 1, 2].map((attempt) => policy.childDisplayName({ ...route, attempt })));
+  assertEqual(policy.freeChildName({ ...route, taken }), policy.childDisplayName({ ...route, attempt: 3 }));
+  // 名字数组也接受（调用方把投影条目摊平后传进来）。
+  assertEqual(policy.freeChildName({ ...route, taken: [base] }), policy.childDisplayName({ ...route, attempt: 1 }));
+  // 69 个同路由子代（真实会话实测规模）之后仍有空号，且始终满足宿主 32 位上限。
+  const many = new Set(Array.from({ length: 69 }, (_, attempt) => policy.childDisplayName({ ...route, attempt })));
+  const next = policy.freeChildName({ ...route, taken: many });
+  assert(!many.has(next), `取到的名字不得已被占用，实际 ${next}`);
+  assert(next.length <= 32, `名字不得超过 32 字符，实际 ${next.length}`);
+  assert(/^[a-z]/u.test(next), `必须以字母开头，实际 ${next}`);
+  // 全占满时也得返回一个合法名字交给宿主裁决，不能返回 undefined。
+  const full = new Set(Array.from({ length: 12 }, (_, attempt) => policy.childDisplayName({ ...route, attempt })));
+  const overflow = policy.freeChildName({ ...route, taken: full, limit: 12 });
+  assert(typeof overflow === 'string' && overflow.length > 0 && overflow.length <= 32,
+    `兜底名字必须是合法字符串，实际 ${String(overflow)}`);
+});
 await check('resultOfNestedCall: 按 callId 取 result', () => {
   const result = { isError: false, value: { kind: 'activation', name: 'child-1' } };
   const batch = { results: [{ callId: 'C1:delegate', result }], additionalContexts: [], concluded: false };
@@ -972,7 +994,8 @@ await check('createDelegateTool: 子代名字由「模型 + 渠道」拼成，�
   // 即使调用方强行传 name，显示名也仍然只由路由决定。
   await tool.execute({ prompt: 'x', name: 'gather-logs' }, makeExec());
   const expected = policy.childDisplayName({ provider: EXECUTOR.provider, model: EXECUTOR.model });
-  assertEqual(names, [expected, expected], '名字必须由执行路由的模型+渠道决定');
+  // 宿主不许重名：同一个路由的第 2 个子代自动取下一个空号，但主体仍是「模型 + 渠道」。
+  assertEqual(names, [expected, `${expected}-1`], '名字必须由执行路由的模型+渠道决定，并自动跳号');
   assert(!Object.hasOwn(tool.parameters.properties, 'name'),
     '对外 schema 不应再暴露 name 参数（名字由插件决定）');
 });
@@ -1031,6 +1054,117 @@ await check('createDelegateTool: 撞名就换序号重试，用尽次数后把�
     assert(String(error.message).includes('already used'), '必须带出宿主原文');
   }
   assert(threw === true, '用尽重试次数后必须报错，不得静默成功');
+});
+await check('createDelegateTool: 先读父会话目录直接取空号（第 4 个同路由子代不再被拒）', async () => {
+  const names = [];
+  const route = { provider: EXECUTOR.provider, model: EXECUTOR.model };
+  // 宿主目录：真实会话里同路由已经派过 3 个——正是过去必然撞名的那一步。
+  const catalog = [0, 1, 2].map((attempt) => ({
+    id: `child-${attempt}`, mode: 'continuable', name: policy.childDisplayName({ ...route, attempt }),
+  }));
+  const ctx = {
+    get: (key) => (key === 'sessionProjections' ? {
+      snapshot: () => ({ values: { subagentCatalog: catalog } }),
+    } : undefined),
+    tools: {
+      execute: async (input) => {
+        names.push(JSON.parse(input.calls[0].arguments).name);
+        return {
+          results: [{ callId: 'C1:delegate', result: { isError: false, value: { kind: 'activation', name: 'child-4' } } }],
+        };
+      },
+    },
+  };
+  const tool = delegation.createDelegateTool({ ctx, nativeDefinition: {
+    parameters: structuredClone(NATIVE_SUBAGENT_PARAMETERS),
+    output: { schema: { type: 'object' }, render: () => [{ type: 'text', text: 'x' }] },
+  }, executor: EXECUTOR, logger: { info() {} } });
+  const value = await tool.execute({ prompt: 'x' }, {
+    callId: 'C1', signal: undefined,
+    agent: {
+      id: 'a',
+      options: { model: 'example-main' },
+      session: rootSession(() => ({ id: 's1', config: { provider: 'fixture-main', model: 'example-main' } })),
+    },
+    deferContext() {}, concludeTurn() {},
+  });
+  assertEqual(value, { kind: 'activation', name: 'child-4' });
+  assertEqual(names.length, 1, '取到空号就应一次成功，不能再撞墙重试');
+  assertEqual(names[0], policy.childDisplayName({ ...route, attempt: 3 }), '第 4 个必须直接取下一个空号');
+});
+await check('createDelegateTool: 读不到父会话目录时退回撞名重试，不阻断委派', async () => {
+  const names = [];
+  const ctx = {
+    get: () => { throw new Error('sessionProjections unavailable'); },
+    tools: {
+      execute: async (input) => {
+        names.push(JSON.parse(input.calls[0].arguments).name);
+        return {
+          results: [{ callId: 'C1:delegate', result: { isError: false, value: { kind: 'activation', name: 'child-1' } } }],
+        };
+      },
+    },
+  };
+  const tool = delegation.createDelegateTool({ ctx, nativeDefinition: {
+    parameters: structuredClone(NATIVE_SUBAGENT_PARAMETERS),
+    output: { schema: { type: 'object' }, render: () => [{ type: 'text', text: 'x' }] },
+  }, executor: EXECUTOR, logger: { info() {} } });
+  const value = await tool.execute({ prompt: 'x' }, {
+    callId: 'C1', signal: undefined,
+    agent: {
+      id: 'a',
+      options: { model: 'example-main' },
+      session: rootSession(() => ({ id: 's1', config: { provider: 'fixture-main', model: 'example-main' } })),
+    },
+    deferContext() {}, concludeTurn() {},
+  });
+  assertEqual(value, { kind: 'activation', name: 'child-1' });
+  assertEqual(names, [policy.childDisplayName({ provider: EXECUTOR.provider, model: EXECUTOR.model })],
+    '读不到目录就用基础名，不得因此中断委派');
+});
+await check('createDelegateTool: 同一路由连派 20 个子代全部成功（宿主按名字判重）', async () => {
+  // 宿主替身：名字被用过就直接拒绝，语义与 dsh-subagent 的 SiblingNameReservations 一致。
+  // 不提供 projections，只看插件自己的内存记录——投影不可用/落后的最坏情况也要撑住。
+  const used = new Set();
+  const asked = [];
+  const ctx = {
+    tools: {
+      execute: async (input) => {
+        const name = JSON.parse(input.calls[0].arguments).name;
+        asked.push(name);
+        if (used.has(name)) {
+          return {
+            results: [{
+              callId: 'C1:delegate',
+              result: {
+                isError: true,
+                content: [{ type: 'text', text: `agent name "${name}" is already used by another subagent you created; choose another name` }],
+              },
+            }],
+          };
+        }
+        used.add(name);
+        return { results: [{ callId: 'C1:delegate', result: { isError: false, value: { kind: 'activation', name } } }] };
+      },
+    },
+  };
+  const tool = delegation.createDelegateTool({ ctx, nativeDefinition: {
+    parameters: structuredClone(NATIVE_SUBAGENT_PARAMETERS),
+    output: { schema: { type: 'object' }, render: () => [{ type: 'text', text: 'x' }] },
+  }, executor: EXECUTOR, logger: { info() {} } });
+  const makeExec = () => ({
+    callId: 'C1', signal: undefined,
+    agent: {
+      id: 'a',
+      options: { model: 'example-main' },
+      session: rootSession(() => ({ id: 's1', config: { provider: 'fixture-main', model: 'example-main' } })),
+    },
+    deferContext() {}, concludeTurn() {},
+  });
+  for (let index = 0; index < 20; index += 1) await tool.execute({ prompt: 'x' }, makeExec());
+  assertEqual(used.size, 20, '20 次派活必须都拿到不同的名字');
+  assertEqual(new Set(asked).size, asked.length, '不得出现重名（第 4 个起曾永久失败）');
+  assert(asked.every((name) => name.length <= 32), '每个名字都不得超过宿主 32 位上限');
 });
 await check('createDelegateTool: 子代调用被拒绝（只有顶层可用）', async () => {
   const tool = delegation.createDelegateTool({

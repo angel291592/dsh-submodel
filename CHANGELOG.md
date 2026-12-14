@@ -2,6 +2,36 @@
 
 本包是作者自建路由插件策略层的公版化产物；公开名定为 `dsh-submodel`。
 
+## 1.2.2（2026-12-14）
+
+**同一个模型可以连派任意多个子代。** 修掉一个会把委派逼上旁路的缺陷：以前同一个「渠道 + 模型」连派到第 4 个子代就必然被宿主以重名拒绝，而且这条会话之后再也派不出去。只改命名逻辑（`lib/policy.js`、`lib/delegation.js`），保存格式、配置项与路由行为都不变。
+
+### 变更
+
+- **派活前先取空号**：`delegate_task` 在执行前读一次父会话的子代目录（宿主登记的 `subagentCatalog` 投影），把已经用掉的名字放进占用集，再用 `freeChildName` 直接取下一个空号。扫号上限按占用规模推算（占用集里最多有 N 个属于本路由家族，扫 N+1 个号必然有空号），不再写死只试 `-1`、`-2`。
+- **并发与投影落后兜底**：插件自己再记一份本次进程里交出去的名字，每轮挑号前并入占用集；万一还是撞上（别人抢先占了同一个号），按宿主原文再跳两个号。
+- **读不到目录就退回老路**：`sessionProjections` 不可用、投影未注册或测试替身里没有该服务时，`takenChildNames` 返回空集合，委派照常进行，宿主的撞名拒绝仍是最后一道防线——读投影失败不会让派活失败。
+
+### 为什么
+
+1.1.1 把子代名字改成「模型 + 渠道」后，名字只由路由决定；而宿主要求同一父会话内子代名字唯一（`dsh-subagent` 的 `SiblingNameReservations`），撞名只追加 `-1`、`-2` 共试三次。于是同一个「渠道 + 模型」的第 4 个子代起，`delegate_task` 在这条会话里**永久失败**。
+
+真实会话实测（2026-12-14，72 个子代）：`delegate_task` 调用 27 次只成功 3 次，其余 24 次全部是 `DUPLICATE_AGENT_NAME`；主模型拿不到可改的名字（`delegate_task` 从 1.1.1 起就把 `name` 参数藏了，而拒绝提示写着「choose another name」），于是改用原生 `subagent` 自己起名，绕过插件派活——那 69 个子代因此没有模型看护，列表灰字也不再是「模型 + 渠道」。
+
+**A colliding child name no longer caps delegation at three children per route.** The plugin now reads the parent session's `subagentCatalog` projection before each call and takes the next free name, with an in-memory fallback for stale projections and the previous retry as the last line of defence. Saved settings, routing, and configuration are unchanged.
+
+### 验证
+
+- `node tests/unit/flash-routing-fixture.mjs ./lib` → **169** 条断言，`failed: 0`（新增：`freeChildName` 跳号与 32 位上限、已占用目录时直接取空号且只调用一次、读不到目录时退回基础名、同一路由连派 20 个全部成功且互不重名）
+- `node tests/unit/public-profile-smoke.mjs` → **8** 条断言，`failed: 0`
+- `python -m unittest discover -s tests/unit` → **7** 个用例 `OK`
+- 真实宿主端到端：待装 1.2.2 后新开会话验证（同一路由连派 4 个以上，确认灰字依次为 `…-3`、`…-4`）。
+
+### 已知限制与回滚
+
+- 占用集来自父会话目录；若投影落后于刚刚创建的子代，靠内存记录与撞名重试补位，极端并发下仍可能多花一两次失败。
+- 回滚 = 降回 1.2.1 并重启 profile；已派出的子代名字不会改回去。
+
 ## 1.2.1（2026-12-12）
 
 **多个套餐有备选，不同任务用不同模型。** 这次更新的是插件介绍和上手指南，派活、自动换模型和已保存的设置都不变。

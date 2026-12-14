@@ -23,7 +23,7 @@ One-line install: `dsh plugin --profile <your-profile> add dsh-submodel`
 [![ci](https://github.com/angel291592/dsh-submodel/actions/workflows/ci.yml/badge.svg)](https://github.com/angel291592/dsh-submodel/actions/workflows/ci.yml)
 [![Awesome DSH Plugin](https://awesome-dsh-plugin.com/badge.svg)](https://awesome-dsh-plugin.com/p/angel291592/dsh-submodel/)
 
-**1.2.1** · Clearer guidance on provider failover, model specialization, and costs; no change to delegation behavior · [full changelog](CHANGELOG.md)
+**1.2.2** · Delegate to the same model as many times as you want; child names no longer hit a collision ceiling · [full changelog](CHANGELOG.md)
 
 ## Who it is for
 
@@ -200,8 +200,9 @@ Built-in behaviour:
   `deepseek-v4-1-flash-opencode-go2`; dots, spaces, and parentheses are normalised to hyphens), so the grey
   line in the subagent list shows which model and which channel are doing the work. `delegate_task` no longer
   accepts a caller-supplied name — the title already says what the task is, so that line carries routing
-  information instead. When the name would exceed the host's 32-character limit or collide, the plugin shortens
-  it and retries with a numeric suffix.
+  information instead. The host requires unique names among a parent's children, so before each call the plugin
+  reads the existing children and takes the next free number (`-1`, `-2`, …): the same model can be delegated to
+  any number of times. Names that would exceed the host's 32-character limit are shortened.
   Call `list_subagent_models` first if you are unsure which routes are available; it shows the host authorization range, which may be larger than what this plugin lets you name — delegation only uses the plugin configuration.
 
 Two typical calls:
