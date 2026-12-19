@@ -136,12 +136,12 @@ jobs:
       - name: 私密检查（已固定提交的树；只列类别不打印敏感值）
         run: |
           set -euo pipefail
-          FORBIDDEN='^(reference/|docs/plans/|tests/_scratch/|node_modules/|__pycache__/|\.env|.*\.bak-|HANDOFF\.md)'
+          FORBIDDEN='^(reference/|docs/plans/|docs/promotion/|tests/_scratch/|node_modules/|__pycache__/|\.env|.*\.bak-|HANDOFF\.md|AGENTS\.local\.md|CLAUDE\.local\.md)'
           HITS="$(git ls-files | grep -E "$FORBIDDEN" || true)"
           if [ -n "$HITS" ]; then
             echo '私密检查失败：提交树含私有/本机路径' >&2
             printf '%s\n' "$HITS" \
-              | grep -oE '(reference|docs/plans|tests/_scratch|node_modules|__pycache__)/|\.env[^/]*|\.bak-[^/]*|HANDOFF\.md' \
+              | grep -oE '(reference|docs/plans|docs/promotion|tests/_scratch|node_modules|__pycache__)/|\.env[^/]*|\.bak-[^/]*|HANDOFF\.md|AGENTS\.local\.md|CLAUDE\.local\.md' \
               | sort -u \
               | sed 's/^/  - 类别：/' >&2
             exit 1

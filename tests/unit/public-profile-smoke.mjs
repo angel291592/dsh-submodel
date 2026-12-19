@@ -72,7 +72,10 @@ function makeHost({ nativeDefinition, modelSelectionVisible = true, presetServic
       error: (message) => logs.error.push(message),
     },
     tools,
-    systemPrompt: { section: (definition) => { sections.push(definition); return () => {}; } },
+    systemPrompt: {
+      section: (definition) => { sections.push(definition); return () => {}; },
+      getSectionOrder: (name) => (name === 'TEAM_POLICY' ? 600 : undefined),
+    },
     on: (event, callback) => {
       listeners.push([event, callback]);
       return () => {};
@@ -285,8 +288,8 @@ await check('干净配置: 新宿主 toolStep 判定策略段可见性与控制�
   assert(!text.includes('用 `list_agents'), '未声明的控制工具不得显示');
 });
 
-// ── ⑧ 团队队形自检默认关闭：干净配置只注册策略段 ────────────────────────────────
-await check('干净配置: teamFit 默认关闭 → 只注册策略段，不出现自检段（默认即回滚态）', async () => {
+// ── ⑧ 团队队形自检默认开启；显式关闭可回滚 ──────────────────────────────────────
+await check('干净配置: teamFit 默认开启 → 注册策略段与自检段（601）', async () => {
   const candidate = rootCandidate();
   const host = makeHost({
     nativeDefinition: nativeWithRoute(),
@@ -296,9 +299,27 @@ await check('干净配置: teamFit 默认关闭 → 只注册策略段，不出�
   entry.apply(host.fakeCtx, entry.Config({ enabled: true, executor: CLEAN_EXECUTOR }));
   await sleep(50);
   assertEqual(
+    host.sections.map((section) => [section.name, section.order]),
+    [
+      ['tool:model-routing', 2850],
+      ['tool:team-fit', 601],
+    ],
+    '干净配置不写 teamFit 时也应注册团队队形自检段（teamFit.enabled 默认 true）',
+  );
+});
+await check('干净配置: 显式 teamFit.enabled=false → 只注册策略段，可回滚', async () => {
+  const candidate = rootCandidate();
+  const host = makeHost({
+    nativeDefinition: nativeWithRoute(),
+    presetService: { composedPreset: () => 'standard' },
+    candidates: [candidate],
+  });
+  entry.apply(host.fakeCtx, entry.Config({ enabled: true, executor: CLEAN_EXECUTOR, teamFit: { enabled: false } }));
+  await sleep(50);
+  assertEqual(
     host.sections.map((section) => section.name),
     ['tool:model-routing'],
-    '默认配置不得注册 tool:team-fit（teamFit.enabled 默认 false）',
+    '显式关闭后不得注册 tool:team-fit',
   );
 });
 

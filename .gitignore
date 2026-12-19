@@ -1,7 +1,10 @@
 node_modules/
 reference/
 docs/plans/
+docs/promotion/
 HANDOFF.md
+AGENTS.local.md
+CLAUDE.local.md
 *.bak-*
 tests/_scratch/
 __pycache__/

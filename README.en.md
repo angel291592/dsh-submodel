@@ -23,7 +23,7 @@ One-line install: `dsh plugin --profile <your-profile> add dsh-submodel`
 [![ci](https://github.com/angel291592/dsh-submodel/actions/workflows/ci.yml/badge.svg)](https://github.com/angel291592/dsh-submodel/actions/workflows/ci.yml)
 [![Awesome DSH Plugin](https://awesome-dsh-plugin.com/badge.svg)](https://awesome-dsh-plugin.com/p/angel291592/dsh-submodel/)
 
-**1.2.3** · DSH 0.3.0 compatibility: fixes the per-turn crash and the remaining silent failures · [full changelog](CHANGELOG.md)
+**1.3.0** · Team formation self-check on by default: decide from current facts and adjust as new findings change the work · [full changelog](CHANGELOG.md)
 
 ## Who it is for
 
@@ -40,7 +40,7 @@ One-line install: `dsh plugin --profile <your-profile> add dsh-submodel`
 - [Configuration (selecting a model authorizes it)](#configuration-selecting-a-model-authorizes-it)
 - [Usage reminders and automatic switching](#usage-reminders-and-automatic-switching)
 - [How it decides who does what (route-based since 0.2.0)](#how-it-decides-who-does-what-route-based-since-020)
-- [Team formation self-check (optional, 0.3.0+)](#team-formation-self-check-optional-030)
+- [Team formation self-check (0.3.0+, on by default)](#team-formation-self-check-030-on-by-default)
 - [Relationship to the official plugins](#relationship-to-the-official-plugins)
 - [Compatibility](#compatibility)
 - [Troubleshooting](#troubleshooting)
@@ -138,7 +138,7 @@ Full field reference:
 | `enabled` | `true` | Master switch; when `false`, only an empty prompt section is registered and no tools/guards are installed |
 | `autoConfigure` | `true` | Whether to register the `configure_submodel` wizard for first-run setup (visible only for a top-level agent whose `executor` is not configured); turn it off to configure everything manually |
 | `preset` | `standard` | Only applies to that composition |
-| `teamFit.enabled` | `false` | Team formation self-check section (0.3.0+): needs the master `enabled` switch to be `true` as well, plus the official Agent Teams plugin; visible only to the top-level main model of the target preset — see below. Off by default, which is the rollback state |
+| `teamFit.enabled` | `true` | Team formation self-check section (0.3.0+): on by default; needs the master `enabled` switch to be `true` as well, plus the official Agent Teams plugin; visible only to the top-level main model of the target preset — see below. Set it explicitly to `false` to turn off only this section |
 | `modelGroups` | `legacy` (use previous settings) | Ordered `executors` and `experts` lists. Each entry is `{provider, model, note?, reasoningEffort?}`. Pairs may not repeat within a group. Every model can have a default reasoning effort: it applies when a delegation names no effort and when switching lands on that model; empty leaves it to the model, and an effort named in the call wins |
 | `executor`, `experts` | Unset | Used only before saving the group lists. Omitting the old executor's `reasoningEffort` keeps `max`; `""` leaves it to the model |
 | `economyRoutes` | `[]` | Extra cost-effective routes, each `{provider?, model}`. Omit `provider` to match on `model` alone. When non-empty, the legacy `flash` suffix rule no longer applies |
@@ -219,53 +219,37 @@ Two typical calls:
 
 ![Asked to "delegate this to a subagent", the main model runs the team formation self-check, delegates the work, and folds the subagent's findings into a table; model names and the sidebar are masked](https://raw.githubusercontent.com/angel291592/dsh-submodel/main/assets/screenshot-demo.png)
 
-## Team formation self-check (optional, 0.3.0+)
+## Team formation self-check (0.3.0+, on by default)
 
-This is an extra prompt section for users who have **Agent Teams enabled**; it is off by default. When
-enabled, the top-level main model first decides "can this be parallelised, how many teammates, which model
-for each" before every real task and reports the conclusion in three fixed leading lines:
+This prompt section is for users who have **Agent Teams enabled**, and it is on by default since 1.3.0. It helps the top-level main model choose how to collaborate from the current facts and the work that remains. It no longer expects the first decision to fix the whole plan, and it no longer forces three fixed opening lines on every task.
 
-```
-可并行性：
-串行点：
-决定：
-```
-
-- Greetings do not trigger it; follow-up questions, progress queries and retries reuse the earlier decision,
-  and it re-evaluates only when the task scope or the set of editable files changes.
-- **Serial**: the third line is exactly "决定：本次串行，不用任务板" — zero task-board entries and zero
-  teammates. Serial means orchestration and acceptance stay with the main model; the commands themselves
-  (full verification, real batch runs, builds, deploys) still default to the executor tier.
-- **Parallel**: the third line is "决定：并行 N 个队友", followed on the same line by each block's work,
-  owner, write scope (read-only also stated), concrete model, acceptance method and dependencies; only 2–4
-  mutually non-conflicting, independently verifiable blocks qualify.
-- In parallel mode the task board records each block's `write_scopes` and `blocked_by`; edits to shared
-  files, integration, commits, and the final-verification verdict stay with the main model, while running
-  that verification defaults to the executor tier.
-- Model assignment reuses this package's routing (see the previous section): execution blocks go through
-  `delegate_task`; independent reviews use a fresh context; escalation still follows "problem complexity /
-  execution bottleneck" and never a review or risk label alone.
+- **Learn when information is missing**: when a real task arrives, choose serial or parallel directly if the facts are sufficient. If the request is still vague or the scope and dependencies are unclear, clarify or investigate first instead of guessing boundaries or assignments. Clearly independent investigations may run in parallel directly; not forming a team yet does not forbid parallel evidence gathering.
+- **Adjust when new facts matter**: findings from clarification, investigation or execution can justify a new decision when they change the separability, dependencies or parallel payoff of the remaining work. The user's request need not change: discovering several independent root causes, a shared core interface between supposedly separate modules, or a much smaller workload can all justify adjusting. Change only the affected remaining work and do not redo completed work. Keep the earlier decision when nothing material changed; do not re-check on a turn count or fixed stages, and do not re-evaluate ordinary follow-ups, progress questions or retries.
+- **Parallel only when the remaining work pays off**: form a team only when at least two blocks can be advanced and verified independently and the parallel payoff clearly exceeds communication, model-call and integration costs. Partial parallelism is fine; do not split work just to use a team. On a write conflict, first have the affected conflicting work stop writing before reallocating it.
+- **Serial or constrained work**: consecutive edits to the same file or contract, a one-off full verification or live batch, inseparable write scopes, a budget or production action that needs a decision first, or coordination cost at least equal to the payoff make those constrained parts serial. Serial means orchestration and acceptance stay with the main model without a shared task board; execution commands (full verification, batch runs, builds, deploys) still default to the executor tier — serial does not mean the main model runs every command itself.
+- **Task board in parallel mode**: start only ready teammates and record each block's acceptance criteria, owner, `write_scopes` and `blocked_by`; claim or assign by the names returned by the tools. Edits to shared files, integration, commits, and the final-verification verdict stay with the main model, while running that verification defaults to the executor tier.
+- **Report when it adds value**: only when a team is actually formed or the collaboration mode changes materially, briefly explain the basis, assignments and necessary dependencies. Simple tasks and turns with no change do not report team formation; when work stays serial with no team formed, there is no serial-assignment announcement to make. When work actually runs in parallel, say which parts can advance independently and how they will be verified; when moving from parallel back to serial, explain the dependency or conflict found.
+- Model assignment reuses this package's routing (see the previous section): execution blocks go through `delegate_task`, independent reviews use a fresh context, and escalation still follows "problem complexity / execution bottleneck" rather than a review or risk label alone.
 
 Requirements: (1) the official Agent Teams plugin is enabled; (2) this package's `enabled: true` (default);
-(3) `teamFit.enabled: true` (default `false`). It only applies to the **top-level main model** of the target
+(3) `teamFit.enabled: true` (default since 1.3.0). It only applies to the **top-level main model** of the target
 `preset` (default `standard`); subagents and other compositions do not show it, while a normal user fork
-(which merely carries `parentSession`) still counts as the main model.
+(which merely carries `parentSession`) still counts as the main model. On older hosts without the team-policy
+ordering API, only this section is skipped; other features keep working.
+
+To turn off only the team formation self-check, set `false` explicitly in the profile patch:
 
 ```yaml
-# Append this one field; a profile patch replaces the whole config block,
-# so keep any existing fields in the same block.
 - id: submodel
   config:
     teamFit:
-      enabled: true
+      enabled: false
 ```
 
-> The snippet only shows the new field. If your config already has `executor` / `experts`, keep them in the
-> same `config` block — a profile patch **replaces the whole block** and does not merge field by field.
+> A profile patch **replaces the whole `config` block** and does not merge field by field. Keep any existing `executor` / `experts` / `modelGroups` fields in the same block.
 
 **Rollback**: set `teamFit.enabled` to `false` and restart the profile — no plugin removal needed; the master
-`enabled: false` also works. When Agent Teams is off or a service query fails, the section hides itself and
-does not affect other prompt sections.
+`enabled: false` also works. When Agent Teams is off, the host lacks the ordering API, or a service query fails, the section stays hidden and does not affect other prompt sections.
 
 ## Relationship to the official plugins
 
@@ -285,7 +269,9 @@ Since 1.0.0, releases follow [semantic versioning](https://semver.org/): 1.x kee
 |---|---|
 | `0.2.2-rc.5` | An isolated Web instance started with the installed CLI verified settings, delegation, and control tools. Desktop trial and the npm-distributed CLI remain to be verified |
 | `0.2.3-alpha.2` (latest desktop nightly at the time) | Every host and browser-side interface this package uses was checked against it; the isolated CLI installed the candidate and started the Web surface. The settings page and real delegation have not been exercised in a GUI |
-| `0.3.0-rc.2` | Aligned item by item against the installed release source with compatibility branches for old and new hosts (section fields, per-step tool visibility, wizard gating, nested delegation, watchdog failover, settings model catalog); offline gates pass, real GUI verification in a new conversation after upgrading is still pending |
+| `0.3.0-rc.2` | Aligned item by item against the installed release source with compatibility branches for old and new hosts (section fields, per-step tool visibility, wizard gating, nested delegation, watchdog failover, settings model catalog); offline gates pass. For desktop loading, see the verification on the later patch in the `0.3.0-rc.3` row |
+| `0.3.0-rc.3` | An isolated check installed the real `0.3.0-rc.3` host and booted Web successfully: the composed config included this plugin, the Web host served the plugin's client module, and the boot log had no plugin errors. At review time the running `0.3.0-rc.3` Desktop had 1.2.3 enabled: its config schema was recognized, the settings-page slot was active, and `delegate_task` and `list_subagent_models` were available in that session. Offline gates passed; model-consuming delegation, watchdog automatic failover and settings-page save interactions were not re-run on that release |
+| `0.3.0-rc.4` (current default test version) | Aligned with npm `latest` / `next` and the local Desktop. A file-by-file comparison of the 17 directly relevant host packages across `rc.3` → `rc.4` found identical runtime code; only versions or dependency references in `package.json` changed, so this plugin needs no new interface adaptation. An isolated `verify` passed: the real `@deepseek-ai/dsh@0.3.0-rc.4` host installed this repository's 1.3.0, the composed config included the plugin, the installed version matched the source, source syntax checks passed, Web served the plugin's client module, and boot logged no plugin errors. Offline gates pass; no model-consuming conversation was run for this release, and the team-formation prompt is guidance rather than a guarantee that every model judgement is correct |
 | Other versions above `0.2.2-rc.5` (including 0.3.x and later) | Declared compatible with **no upper bound**; newer releases are allowed and install by default. Not verified release by release; tighten only if a host interface actually breaks |
 | `0.2.2-rc.1`–`rc.4` | Below the minimum: install `dsh-submodel@0.3.0` for these hosts, or upgrade DSH |
 
@@ -309,7 +295,7 @@ Since 1.0.0, releases follow [semantic versioning](https://semver.org/): 1.x kee
 - The host's `list_subagent_models` shows the authorization range, which may be larger than the models this plugin lets you name; delegation only uses the plugin configuration.
 - A second opinion is prompt guidance, not enforcement: "needs review" is not an escalation reason by default, and the expert route is named only when the reviewed item is complex enough. It reduces shared blind spots; it does not guarantee finding every error.
 - `texts.*` preserves custom guidance. Check it for calls to retired control tools when upgrading.
-- Team formation guidance is a prompt. The main model decides whether and how to act on it.
+- Team formation guidance is a prompt. The main model decides whether and how to act on it, when to re-evaluate and how many teammates to start; it is not guaranteed to get every judgement right.
 
 ## Rollback
 
@@ -347,11 +333,11 @@ Current verification counts (CI runs the same commands on every push / PR, see `
 
 | Check | Result |
 |---|---|
-| fixture | **175** assertions, `failed: 0` |
+| fixture | **179** assertions, `failed: 0` |
 | Python driver | **7** test cases, `OK` |
-| Public-profile smoke | **9** assertions, `failed: 0` |
+| Public-profile smoke | **10** assertions, `failed: 0` |
 
-Isolated Web verification used local synthetic models. It covered save and reopen, conflicting drafts, model-list recovery, light and dark themes, keyboard interaction, native control tools, and usage monitoring. Connection refreshes without a page reload, offline states and a stalled model-list request were covered separately by a DOM-level check (jsdom + React rendering the real `client.js` against stubbed host services). It did not exercise a personal Desktop profile or paid models. The team-formation prompt cannot guarantee verbatim compliance by a model.
+Isolated Web verification used local synthetic models. It covered save and reopen, conflicting drafts, model-list recovery, light and dark themes, keyboard interaction, native control tools, and usage monitoring. Connection refreshes without a page reload, offline states and a stalled model-list request were covered separately by a DOM-level check (jsdom + React rendering the real `client.js` against stubbed host services). It did not exercise a personal Desktop profile or paid models. The team-formation prompt is guidance, not a guarantee that a model repeats it verbatim or makes the right judgement every time.
 
 ## Listing authorization
 
@@ -377,7 +363,9 @@ Keep provider and model choices, budget settings, and credentials in the user's 
 credential store. Use placeholders in public examples. Before pushing, review the commits, the
 `npm pack --dry-run` file list, and the contents that will ship. Keep real provider and model mappings,
 local paths, profile backups, credentials, and run records out of Git and the published package.
-Local material in `reference/` and private plans under `docs/plans/` stay on the maintainer's machine.
+Local material in `reference/`, private plans under `docs/plans/`, promotion plans under
+`docs/promotion/`, and local-only spec files such as `AGENTS.local.md` / `CLAUDE.local.md` stay
+on the maintainer's machine and must not be committed.
 Changes to a personal profile do not require a package release.
 
 ### Release steps

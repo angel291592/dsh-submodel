@@ -38,13 +38,16 @@ $PSNativeCommandUseErrorActionPreference = $false
 $PrivatePathPatterns = @(
     '(^|/)reference/',
     '(^|/)docs/plans/',
+    '(^|/)docs/promotion/',
     '(^|/)tests/_scratch/',
     '(^|/)node_modules/',
     '(^|/)__pycache__/',
     '(^|/)\.env([^/]*)$',
     '\.pyc$',
     '\.bak-',
-    '(^|/)HANDOFF\.md$'
+    '(^|/)HANDOFF\.md$',
+    '(^|/)AGENTS\.local\.md$',
+    '(^|/)CLAUDE\.local\.md$'
 )
 # .NET 正则（用于解析待推提交补丁）
 $HistoryPrivacyPatterns = [ordered]@{

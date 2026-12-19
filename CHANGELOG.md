@@ -2,6 +2,45 @@
 
 本包是作者自建路由插件策略层的公版化产物；公开名定为 `dsh-submodel`。
 
+## 1.3.0（2026-12-19）
+
+**团队队形自检默认开启，并改为先看事实再决定协作、随新发现调整分工。** 新用户安装后不必先找配置入口才能用上这项能力；模型也不必在还没读过项目时就把整个任务的队形定死，更不用每次开场都交一份固定三行汇报。
+
+### 变更
+
+- **轻量初判，不猜未知信息**（`lib/team-fit.js`）：收到实际任务时，信息充分就直接选串行或并行；需求还模糊、工作量或依赖不清楚，就先做必要的澄清或调查，不猜边界、分工；已经明确相互独立的调查可以直接并行。问候仍不触发。
+- **新事实可以重判剩余工作**：需求澄清、调查或执行中获得的新事实，只要足以改变剩余工作的可拆分性、依赖关系或并行收益，就重新判断并按需调整。用户需求没变、但 AI 通过调研发现多个独立根因、共享核心接口或工作量远小于预期，也可以调整。只调整受影响的剩余工作，不重做已完成的工作，有效的已开始工作可继续；发现写入冲突先让受影响的冲突工作停止写入，再调整。没有实质变化就沿用原决定，不按轮次或固定阶段重复检查，普通跟进、进度查询和重试不重判。
+- **按剩余工作选择协作**：至少两个可独立推进、分别验证的工作块，且并行收益明显高于沟通、调用与集成成本时才组建团队；可以部分并行、部分串行，不为使用团队而拆分任务。同一文件或契约上的连续修改、只能做一次的全量验证或真实跑批、写域切不开、须先裁决预算或线上操作、协调成本不低于收益时，受约束的工作串行。串行仍由主脑负责编排与验收、不建共享任务板，执行命令仍默认派执行档；并行仍只启动就绪队友并记录验收条件、负责人、`write_scopes`、`blocked_by`。
+- **汇报随价值出现**：删去「首次必须连续输出三行」「串行固定原样句」的硬要求。只有实际组建团队或协作方式发生实质变化时，才简要说明依据、分工和必要依赖；简单任务与未改变决定的轮次不汇报队形，当前串行且未组建团队时无需说明串行分工。从并行收缩为串行时说明发现的依赖或冲突。
+- **原有模型与边界纪律不变**：模型分配沿用本会话模型路由；执行块用 `delegate_task`，独立审查使用全新上下文与执行档，复杂判断或执行瓶颈才升级；派工时写明边界，子代不得 commit/push，共享修改、集成、提交与最终验证裁决归主脑，最终验证执行默认派执行档。
+- **默认开启，可单独回滚**（`lib/config.js:75`）：`teamFit.enabled` 默认从 `false` 改为 `true`；未写 `teamFit` 或只写空对象的配置从此默认启用，已显式写 `false` 的配置保持关闭。其他默认值不变；`watchdog.mode` 仍是 `off`（提醒、停止、改派是主动干预且有成本，本次未改）。
+- **旧宿主排序接口保护**（`lib/index.js:134–178`）：默认开启后，缺少 `systemPrompt.getSectionOrder`、查询顺序抛错或取不到有限数值 `TEAM_POLICY` 顺序的旧宿主不再会在注册段时抛错；只告警并跳过团队自检段，其余策略、工具与守卫照常安装。
+- **版本与发布门禁对齐**：`package.json` 与 `scripts/verify-package.mjs` 的候选期望版本更新为 `1.3.0`，中英文 README、当前验证计数与 Docker 示例同步；仍只分发原有 16 个文件。
+
+### 为什么
+
+旧规则把判断绑在「第一次收到实际任务、动手或调工具前」，并要求「只有任务范围或写域改变才重判」。但第一次判断时往往信息最少；实际常见的是用户从始至终没有改需求，AI 却在调研后发现多个独立问题、共享契约或更小的工作量，这些新事实本应允许调整剩余工作的协作方式。固定三行和每次重判又会把模型注意力引向填格式或编造分工，因此改为按当前事实轻量判断、只在新事实改变剩余工作的收益或约束时重判，让汇报跟着实际决策出现。拒绝新增评分表、进度百分比、强制评估节点、专用调度智能体或持久化队形状态机，避免为流程制造幻觉与成本。
+
+### DSH 0.3.0-rc.4 兼容性核对
+
+- **版本**：`npm view @deepseek-ai/dsh dist-tags --json` 的 `latest` / `next` 均为 `0.3.0-rc.4`；本机 Desktop 包与安装目录内 `@deepseek-ai/dsh` 也均为 `0.3.0-rc.4`。`engines.dsh` 仍为 `>=0.2.2-rc.5`。
+- **源码比对**：从 npm 解包 `0.3.0-rc.3` 与 `0.3.0-rc.4` 的 17 个直接相关宿主包（agent-team、tool-agent-team、tools、system-prompt、tool-subagent、subagent、tool-subagent-control、session-projection、llm、client-ui-settings、agent、agent-preset-registry、settings、tool-registry-ptc、tool-registry-native、client-ui-plugin-manager、agent-preset），逐文件 SHA-256 比对：运行时代码完全一致，只有 `package.json` 的版本/依赖版本引用变化。rc.3 → rc.4 本插件无需新增接口适配。
+- **默认测试版本对齐**：Docker 脚本、Dockerfile 与 Docker 测试说明的默认 DSH 版本从 rc.3 更新为 rc.4。1.2.3 下的 rc.3 复核记录仍保留在本文件历史段。
+
+### 验证
+
+- `node --check lib/team-fit.js`、`node --check lib/config.js`、`node --check lib/index.js`、`node --check tests/unit/flash-routing-fixture.mjs`、`node --check tests/unit/public-profile-smoke.mjs` → 全部退出 0。
+- `node tests/unit/flash-routing-fixture.mjs ./lib` → **179** 条断言，`failed: 0`（新增/更新：默认 true、空对象沿用默认、显式 false 保留；新动态正文与不再强制固定三行；缺排序 API、顺序缺失/非有限数值时不抛且仅跳过自检段并告警）。
+- `node tests/unit/public-profile-smoke.mjs` → **10** 条断言，`failed: 0`（干净配置默认注册策略段与自检段 601；显式关闭只注册策略段）。
+- `python -m unittest discover -s tests/unit -v` → **7** 个用例 `OK`；`npm test` 退出码 0。
+- `pwsh scripts/dsh-docker.ps1 verify -DshVersion 0.3.0-rc.4` → 退出码 0：镜像 `dsh-submodel-test:0.3.0-rc.4` 内安装真实 `@deepseek-ai/dsh@0.3.0-rc.4`，日志依次确认 `verify: DSH 0.3.0-rc.4 (expected 0.3.0-rc.4)`、`dsh-submodel installed (version: 1.3.0)`、`composed config includes dsh-submodel row`、`installed plugin version 1.3.0 matches source`、`source syntax checks passed`、`Web boot succeeded and includes dsh-submodel/client.js`、`verify: PASS`。使用全新临时 `DSH_HOME`，未触碰本机 Desktop profile。
+
+### 已知限制与回滚
+
+- 团队队形自检是提示词引导，不保证模型每次都正确重判、逐字复述或按预期选择队形；它不新增调度器或强制拦截。
+- 本次未执行真实模型消费型对话来对照新旧提示词；交付的确定性证据覆盖配置默认、注册顺序、正文内容、宿主门控与隔离加载。真实效果建议在新会话中观察：初始信息不足时先调研、发现独立工作后可转并行、发现共享接口后收缩、简单查询不产生队形汇报。
+- 回滚：把 `teamFit.enabled` 设为 `false` 并重启 profile 可只关团队自检；总开关 `enabled: false` 关闭整套策略。降级到 1.2.3 也可恢复旧的关闭默认，但不会包含本版的动态提示词与旧宿主排序保护。
+
 ## 1.2.3（2026-12-14）
 
 **修掉在 DSH 0.3.0 上每轮报错的问题，并补齐 0.3.0 下的静默失灵点。** 同时保留 0.2.2-rc.5 起的旧版行为：按宿主接口是否存在分支，不按版本号判定；保存格式、配置项、默认范围与门外权限逻辑均不变。
@@ -32,6 +71,16 @@ DSH 0.3.0 升级了系统提示词组装、工具步骤准入、工具注册参�
 - 真实 0.3.0-rc.2 GUI：已按安装版 0.3.0-rc.2 源码逐项对齐并补齐兼容分支，离线门禁全绿；升级后的新会话真实 GUI 实测待确认。
 - 真实 0.2.2-rc.5 宿主本机不可复现，旧版路径由离线断言覆盖。
 - 回滚注意：降回 1.2.2 仅适用于旧版 DSH；0.3.0 用户不能降回 1.2.2，须留在 1.2.3 或更新版本。
+
+### 0.3.0-rc.3 兼容性复核（2026-12-17，未发新包）
+
+DSH 更新到 `0.3.0-rc.3` 后复核本包：1.2.3 的运行时代码无需改动，也不新发 npm 版本或 Git 标签；本次只把仓库验证基线与文档对齐。
+
+- **版本与接口核对**：npm `latest` / `next` 均为 `0.3.0-rc.3`，本机 DSH Desktop 与仓库 Docker 默认测试版本同步到 `0.3.0-rc.3`；`engines.dsh: >=0.2.2-rc.5` 与 `@deepseek-ai/schemastery` peer 范围不变。官方升级指南四项（聊天预设工具、电脑操作技能、`ui-cua` 默认开关、源码构建清理）均不涉及本包。对 45 个相关宿主包做 `rc.2` → `rc.3` 文件级比对：本包使用的核心接口未变；与调用相关的向后兼容变化只有 `userQuestions.ask` 新增可选 `timeoutMs`（不传仍走原路径）、原生工具注册表新增可选 `allow`、工作目录上下文新增可选 `required`。`@deepseek-ai/schemastery` 3.19.0–3.20.1、`@deepseek-ai/cordis` 4.2.0–4.2.1 的运行时代码一致，仅清单版本或依赖范围变化。
+- **离线门禁**：`node tests/unit/flash-routing-fixture.mjs ./lib` → **175** 条断言，`failed: 0`；`node tests/unit/public-profile-smoke.mjs` → **9** 条断言，`failed: 0`；`python -m unittest discover -s tests/unit -v` → **7** 个用例 `OK`；`npm test` 退出码 0。
+- **隔离自检**：`pwsh scripts/dsh-docker.ps1 verify -DshVersion 0.3.0-rc.3` 通过：安装真实 `@deepseek-ai/dsh@0.3.0-rc.3` 与本仓库 1.2.3；`verify: DSH 0.3.0-rc.3 (expected 0.3.0-rc.3)`、配置合成含 `dsh-submodel` 行、插件版本与源码一致、语法检查通过、`verify: Web boot succeeded and includes dsh-submodel/client.js`、`PASS`。使用全新临时 `DSH_HOME`，未触碰本机 Desktop profile。
+- **本机真实 Desktop**：运行中的 `0.3.0-rc.3` 已启用 `dsh-submodel@1.2.3`（profile 安装件与仓库源码一致）；`Config.listConfigs` 识别 `include:submodel`（`status: schema`），客户端槽位 `plugins.bundle.config` 的 `submodel-settings` 挂载为 `active: true`，当前会话可见 `delegate_task` 与 `list_subagent_models` 工具。
+- **未验证**：真实模型调用下的派活子代启动、看护自动改派、设置页保存交互未在该版重跑；由接口比对与既有离线断言覆盖，不宣称完整端到端已验。旧版 `0.2.2-rc.5` 仍无本机复现环境。
 
 ## 1.2.2（2026-12-14）
 

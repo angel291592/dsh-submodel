@@ -31,7 +31,7 @@ import zlib from 'node:zlib';
 
 const EXPECTED = {
   name: 'dsh-submodel',
-  version: '1.2.3',
+  version: '1.3.0',
   main: 'lib/index.js',
   type: 'module',
   bundlePatch: './cordis.patch.yml',
@@ -92,6 +92,7 @@ const ENV_PRIVATE_PATTERNS = (process.env.DSH_RELEASE_PRIVATE_PATTERNS || '')
 const FORBIDDEN_TREE_PATHS = [
   /(^|\/)reference\//,
   /(^|\/)docs\/plans\//,
+  /(^|\/)docs\/promotion\//,
   /(^|\/)tests\/_scratch\//,
   /(^|\/)node_modules\//,
   /(^|\/)__pycache__\//,
@@ -100,6 +101,8 @@ const FORBIDDEN_TREE_PATHS = [
   /\.pyc$/,
   /\.bak-/,
   /(^|\/)HANDOFF\.md$/,
+  /(^|\/)AGENTS\.local\.md$/,
+  /(^|\/)CLAUDE\.local\.md$/,
 ];
 
 const MAX_TGZ_BYTES = 32 * 1024 * 1024;

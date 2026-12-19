@@ -54,7 +54,8 @@ than turning the suite into something that only runs on a fully installed enviro
 - Your private provider / model names, your real profile path, absolute local paths;
 - API keys, tokens, internal hostnames;
 - Screenshots of your DSH configuration (they usually carry channel and model names);
-- Planning or to-do documents that only mean something to the maintainer.
+- Planning, to-do, promotion or outreach documents that only mean something to the maintainer;
+- Local-only spec files such as `AGENTS.local.md` / `CLAUDE.local.md` and unpublished internal notes.
 
 ## Security and conduct
 

@@ -50,7 +50,8 @@ python -m unittest discover -s tests/unit -v      # Python 驱动的门禁
 - 你的私有 provider / 模型名、真实 profile 路径、本机绝对路径；
 - API Key、令牌、内网地址；
 - 你的 DSH 配置截图（通常带着渠道名与模型名）；
-- 计划、待办一类只对维护者有意义的过程文档。
+- 计划、待办、推广方案或宣传草稿一类只对维护者有意义的过程文档；
+- 本机规范文件（如 `AGENTS.local.md`、`CLAUDE.local.md`）和未公开的内部说明。
 
 ## 安全问题与行为准则
 

@@ -1397,7 +1397,9 @@ await check('index.js Config: 默认值（enabled=true、preset=standard、execu
   assert(parsed.guardNativeSubagent === true);
   assert(parsed.autoConfigure === true, '自动配置向导默认开启');
   assertEqual(parsed.economyRoutes.get(), [], '经济路由默认空 = 保留 flash 后缀兼容');
-  assertEqual(parsed.teamFit, { enabled: false }, '团队队形自检默认关闭（需显式开启，关掉即回滚）');
+  assertEqual(parsed.teamFit, { enabled: true }, '团队队形自检默认开启（显式 false 才关闭）');
+  assertEqual(entry.Config({ teamFit: {} }).teamFit, { enabled: true }, '只写 teamFit 对象时沿用内层默认 true');
+  assertEqual(entry.Config({ teamFit: { enabled: false } }).teamFit, { enabled: false }, '显式关闭必须保留');
   const configured = entry.Config({
     autoConfigure: false,
     economyRoutes: [{ provider: 'eco-provider', model: 'eco-model' }],
@@ -3265,15 +3267,40 @@ const FIT_TEXT = teamFit.teamFitTextFor(FIT_INPUT);
 await check('team-fit：段名唯一', () => {
   assertEqual(teamFit.TEAM_FIT_SECTION, 'tool:team-fit');
 });
-await check('team-fit：主脑 + standard + 团队开 → 三行连续且顺序固定', () => {
+await check('team-fit：主脑 + standard + 团队开 → 非空动态协作指引，不再要求固定三行开场', () => {
   assert(FIT_TEXT !== '', '正例必须产出正文');
-  assert(
-    /^可并行性：[^\n]+\n串行点：[^\n]+\n决定：/m.test(FIT_TEXT),
-    `三个行首必须连续且顺序固定；实际开头: ${FIT_TEXT.slice(0, 120)}`,
-  );
+  assert(!/^可并行性：/m.test(FIT_TEXT), '不得保留固定三行开场模板');
+  assert(!FIT_TEXT.includes('第一次收到实际任务时'), '不得把首次判断写成永久规则');
+  assert(!FIT_TEXT.includes('只有任务范围或写域改变才重判'), '重判触发不得仅限范围或写域变化');
 });
-await check('team-fit：正文含串行决定、依赖、模型分配、独立审查与提交纪律', () => {
-  for (const phrase of ['本次串行，不用任务板', 'blocked_by', '模型分配', '独立审查', 'git commit/push']) {
+await check('team-fit：正文允许先调研、按新事实重判剩余工作并避免周期性流程负担', () => {
+  for (const phrase of [
+    '不把首次判断当成整个任务的固定决定',
+    '信息不足就先做必要的澄清或调查',
+    '已经明确相互独立的调查可以直接并行',
+    '可拆分性、依赖关系或并行收益',
+    '只调整受影响的剩余工作',
+    '不重做已完成的工作',
+    '没有实质变化就沿用原决定',
+    '不按轮次或固定阶段重复检查',
+    '可以部分并行、部分串行',
+    '简单任务与未改变决定的轮次不汇报队形',
+  ]) {
+    assert(FIT_TEXT.includes(phrase), `正文缺少：${phrase}`);
+  }
+});
+await check('team-fit：保留并行收益判断、任务板、模型分配、独立审查与主脑边界', () => {
+  for (const phrase of [
+    '并行收益明显高于沟通、调用与集成成本',
+    'write_scopes',
+    'blocked_by',
+    '不建共享任务板',
+    '停止写入',
+    '不传 provider/model',
+    '模型分配',
+    '独立审查',
+    'git commit/push',
+  ]) {
     assert(FIT_TEXT.includes(phrase), `正文缺少：${phrase}`);
   }
 });
@@ -3300,8 +3327,11 @@ const fitAgent = {
 const fitAssembly = { agent: fitAgent, scope: fitAgent };
 
 /** 假宿主：收集 systemPrompt 段；TEAM_POLICY=600；团队/预设服务可动态替换。 */
-function makeTeamFitHost() {
+function makeTeamFitHost(options = {}) {
+  const { omitOrderApi = false, throwOrder = false } = options;
+  const orderValue = 'orderValue' in options ? options.orderValue : 600;
   const sections = [];
+  const warnings = [];
   const services = {
     agentPresets: { composedPreset: (scope) => (scope === fitAgent.ctx ? 'standard' : undefined) },
     agentTeams: { isEnabled: (caller) => caller === fitAgent },
@@ -3319,25 +3349,32 @@ function makeTeamFitHost() {
   };
   const register = (config) => {
     sections.length = 0;
+    warnings.length = 0;
+    const systemPrompt = {
+      section: (definition) => {
+        sections.push(definition);
+        return () => {};
+      },
+    };
+    if (!omitOrderApi) {
+      systemPrompt.getSectionOrder = (name) => {
+        if (throwOrder) throw new Error('order lookup unavailable');
+        return name === 'TEAM_POLICY' ? orderValue : undefined;
+      };
+    }
     entry.apply(
       {
-        logger: { info() {}, warn() {}, error() {} },
+        logger: { info() {}, warn(message) { warnings.push(message); }, error() {} },
         on: () => () => {},
         get: (name) => services[name],
-        systemPrompt: {
-          section: (definition) => {
-            sections.push(definition);
-            return () => {};
-          },
-          getSectionOrder: (name) => (name === 'TEAM_POLICY' ? 600 : undefined),
-        },
+        systemPrompt,
         tools,
       },
       entry.Config(config),
     );
     return sections;
   };
-  return { sections, services, boardTool, admitted, excluded, tools, register };
+  return { sections, warnings, services, boardTool, admitted, excluded, tools, register };
 }
 
 const fitHost = makeTeamFitHost();
@@ -3348,8 +3385,17 @@ await check('入口：总开关关时即使 teamFit.enabled=true 也只注册策
     ['tool:model-routing'],
   );
 });
-await check('入口：配置缺省（不写 teamFit）只注册策略段', () => {
-  assertEqual(fitHost.register({ enabled: true }).map((section) => section.name), ['tool:model-routing']);
+await check('入口：配置缺省（不写 teamFit）默认开启，注册策略段与自检段', () => {
+  assertEqual(
+    fitHost.register({ enabled: true }).map((section) => section.name),
+    ['tool:model-routing', 'tool:team-fit'],
+  );
+});
+await check('入口：只写 teamFit 空对象也沿用内层默认开启', () => {
+  assertEqual(
+    fitHost.register({ enabled: true, teamFit: {} }).map((section) => section.name),
+    ['tool:model-routing', 'tool:team-fit'],
+  );
 });
 await check('入口：teamFit.enabled=false 即回滚，只注册策略段', () => {
   assertEqual(
@@ -3366,6 +3412,31 @@ await check('入口：两个段各注册一次，自检段紧随 TEAM_POLICY（6
       ['tool:team-fit', 601],
     ],
   );
+});
+await check('入口：宿主没有 getSectionOrder 时不抛，仅跳过自检段并告警', () => {
+  const legacyHost = makeTeamFitHost({ omitOrderApi: true });
+  assertEqual(legacyHost.register({ enabled: true }).map((section) => section.name), ['tool:model-routing']);
+  assertEqual(
+    legacyHost.warnings,
+    ['dsh-submodel: 当前宿主不支持团队策略段排序，团队队形自检段未注册'],
+  );
+});
+await check('入口：顺序查询抛错、TEAM_POLICY 缺失或顺序非有限数值时同样跳过且不抛', () => {
+  for (const [label, options] of [
+    ['查询抛错', { throwOrder: true }],
+    ['TEAM_POLICY 缺失', { orderValue: undefined }],
+    ['NaN', { orderValue: Number.NaN }],
+    ['Infinity', { orderValue: Number.POSITIVE_INFINITY }],
+    ['字符串', { orderValue: '600' }],
+  ]) {
+    const host = makeTeamFitHost(options);
+    assertEqual(
+      host.register({ enabled: true }).map((section) => section.name),
+      ['tool:model-routing'],
+      `${label} 时必须跳过自检段`,
+    );
+    assertEqual(host.warnings.length, 1, '每次应用只告警一次');
+  }
 });
 const fitSectionText = bothSections.find((section) => section.name === teamFit.TEAM_FIT_SECTION).text;
 

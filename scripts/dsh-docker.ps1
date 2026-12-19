@@ -19,13 +19,13 @@
   status  查看容器、镜像和卷状态
 
 .PARAMETER DshVersion
-  容器内安装的 @deepseek-ai/dsh 版本，默认 0.3.0-rc.2。
+  容器内安装的 @deepseek-ai/dsh 版本，默认 0.3.0-rc.4。
 
 .PARAMETER Port
   映射到宿主机 127.0.0.1 的 Web 端口，默认 51880。
 
 .PARAMETER PluginSource
-  插件来源：本地插件目录（默认当前仓库根目录）或 npm 安装规格（例如 dsh-submodel@1.2.3）。
+  插件来源：本地插件目录（默认当前仓库根目录）或 npm 安装规格（例如 dsh-submodel@1.3.0）。
 
 .PARAMETER NodeImage
   Docker 基础镜像。默认依次使用本机已有的 node:24.22.3-bookworm-slim 或
@@ -46,7 +46,7 @@ param(
   [Parameter(Position = 0)]
   [ValidateSet('up', 'refresh', 'down', 'reset', 'logs', 'shell', 'verify', 'status')]
   [string]$Action = 'up',
-  [string]$DshVersion = '0.3.0-rc.2',
+  [string]$DshVersion = '0.3.0-rc.4',
   [int]$Port = 51880,
   [string]$PluginSource,
   [string]$NodeImage,
