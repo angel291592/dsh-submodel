@@ -50,7 +50,7 @@ pwsh scripts/dsh-docker.ps1 refresh
 
 ## 常用参数
 
-- `-DshVersion 0.3.0-rc.4`：切换容器内 DSH 版本（默认 `0.3.0-rc.4`）。不同版本使用不同镜像、容器名和数据卷，可同时启动多套环境（用 `-Port` 区分端口）。
+- `-DshVersion 0.3.0-rc.5`：切换容器内 DSH 版本（默认 `0.3.0-rc.5`）。不同版本使用不同镜像、容器名和数据卷，可同时启动多套环境（用 `-Port` 区分端口）。
 - `-Port 51880`：宿主机端口（默认 `51880`，仅绑定 `127.0.0.1`）。
 - `-PluginSource <目录或规格>`：默认当前仓库目录；也可传 `dsh-submodel@1.3.0` 之类 npm 规格，验证已发布版本。
 - `-SeedPatch <文件>`：首次创建测试 profile 时复制到 `profiles/web/cordis.patch.yml` 的补丁文件（例如预置 `dsh-submodel` 配置和模型渠道）。

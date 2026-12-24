@@ -30,6 +30,18 @@
 - 单独关闭自检：`teamFit.enabled: false` 并重启 profile；其余派活功能保留。
 - 不移动既有 tag；降回 1.3.0 会恢复“几乎不展示自检”的旧提示词，不建议，除非需要精确回退该行为。
 
+### 0.3.0-rc.5 兼容性复核（2026-12-24，未发新包）
+
+DSH Desktop 更新到 `0.3.0-rc.5` 后复核本包：1.3.1 的运行时代码无需改动，也不新发 npm 版本或 Git 标签；本次只把仓库验证基线与文档对齐。
+
+- **版本**：`npm view @deepseek-ai/dsh dist-tags --json` 当时返回 `latest: 0.3.0-rc.4`、`next: 0.3.0-rc.5`、`alpha: 0.4.0-alpha.1`；本机 DSH Desktop 实际运行 `0.3.0-rc.5`，其安装包内 `@deepseek-ai/dsh` 同为 rc.5，Desktop profile 已安装 `dsh-submodel@1.3.1`。`engines.dsh` 仍为 `>=0.2.2-rc.5`。
+- **源码比对**：将 npm 安装的 rc.4 宿主（388 个 `@deepseek-ai/*` 包）与本机 rc.5 安装包（391 个，额外 3 个仅桌面端包）逐文件 SHA-256 比对。`dsh-agent`、`dsh-agent-loop`、`dsh-agent-team`、`dsh-tool-agent-team`、`dsh-tools`、`dsh-system-prompt`、`dsh-tool-subagent`、`dsh-subagent`、`dsh-tool-subagent-control`、`dsh-session-projection`、`dsh-settings`、`dsh-llm`、`dsh-agent-preset-registry`、`dsh-agent-preset`、`dsh-tool-registry-native`、`dsh-tool-registry-ptc`、`dsh-client-ui-settings` 等宿主侧运行时代码逐文件一致；设置页所用的 `dsh-client-ui-plugin-manager`、`dsh-client-remote-connection` 仅 CSS 类名哈希轮换。其余真实改动为版本号或构建号、`dsh-tool-pwsh` 的参数声明、`dsh-client-ui-tool` 终端卡片对后台任务标记的识别，以及读出声、共享浏览、调试器、电脑操作原生组件等无关可选功能，未触及本插件调用面，无需新增接口分支。
+- **默认测试版本对齐**：`scripts/dsh-docker.ps1`、`tests/docker/Dockerfile` 与 `tests/docker/README.md` 的默认 DSH 版本由 `0.3.0-rc.4` 更新为 `0.3.0-rc.5`。`0.3.0-rc.4` 的既有验证记录保留；`0.4.0-alpha.1` 属 alpha 通道，本轮未验证也不宣称兼容。
+- **离线门禁**：`node tests/unit/flash-routing-fixture.mjs ./lib` → **180** 条断言，`failed: 0`；`node tests/unit/public-profile-smoke.mjs` → **10** 条断言，`failed: 0`；`python -m unittest discover -s tests/unit -v` → **7** 个用例 `OK`；`npm test` 退出码 0。
+- **隔离自检**：`pwsh scripts/dsh-docker.ps1 verify -DshVersion 0.3.0-rc.5` 退出码 0：真实 `@deepseek-ai/dsh@0.3.0-rc.5` 环境安装本仓库 1.3.1，依次确认 `verify: DSH 0.3.0-rc.5 (expected 0.3.0-rc.5)`、`dsh-submodel installed (version: 1.3.1)`、`composed config includes dsh-submodel row`、`installed plugin version 1.3.1 matches source`、`source syntax checks passed`、`Web boot succeeded and includes dsh-submodel/client.js`、`verify: PASS`；使用全新临时 `DSH_HOME`，未触碰日常 Desktop profile，临时容器与数据卷已清理，rc.5 镜像保留供复用。
+- **运行中的 rc.5 Desktop**：已启用 `dsh-submodel@1.3.1`，当前会话可见 `delegate_task` 与 `list_subagent_models`，系统提示已含 1.3.1 的团队队形自检段。
+- **未验证**：真实模型消费型派活、看护自动改派与设置页保存交互未在 rc.5 重跑；`npm latest` 仍是 rc.4；旧版 `0.2.2-rc.5` 仍无本机复现环境。
+
 ## 1.3.0（2026-12-19）
 
 **团队队形自检默认开启，并改为先看事实再决定协作、随新发现调整分工。** 新用户安装后不必先找配置入口才能用上这项能力；模型也不必在还没读过项目时就把整个任务的队形定死，更不用每次开场都交一份固定三行汇报。

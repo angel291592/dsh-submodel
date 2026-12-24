@@ -19,7 +19,7 @@
   status  查看容器、镜像和卷状态
 
 .PARAMETER DshVersion
-  容器内安装的 @deepseek-ai/dsh 版本，默认 0.3.0-rc.4。
+  容器内安装的 @deepseek-ai/dsh 版本，默认 0.3.0-rc.5。
 
 .PARAMETER Port
   映射到宿主机 127.0.0.1 的 Web 端口，默认 51880。
@@ -46,7 +46,7 @@ param(
   [Parameter(Position = 0)]
   [ValidateSet('up', 'refresh', 'down', 'reset', 'logs', 'shell', 'verify', 'status')]
   [string]$Action = 'up',
-  [string]$DshVersion = '0.3.0-rc.4',
+  [string]$DshVersion = '0.3.0-rc.5',
   [int]$Port = 51880,
   [string]$PluginSource,
   [string]$NodeImage,
