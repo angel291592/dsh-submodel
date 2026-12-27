@@ -4281,6 +4281,12 @@ await check('点星弹窗：中英文文案齐备且新键已接通', () => {
     assert(clientInternals.dictionaries.en[key]?.trim(), `英文缺少 ${key}`);
     assert(clientInternals.dictionaries.zh[key]?.trim(), `中文缺少 ${key}`);
   }
+  assert(!/好用吗|Enjoying dsh-submodel/i.test(clientInternals.dictionaries.zh.starTitle + '\n' + clientInternals.dictionaries.en.starTitle),
+    '点星标题不应使用「觉得好用吗」式提问');
+  assert(clientInternals.dictionaries.zh.starTitle === '希望得到您的支持' &&
+    clientInternals.dictionaries.zh.starBody.includes('以便创作者持续优化'), '中文文案应表达希望得到支持以便持续优化');
+  assert(/support/i.test(clientInternals.dictionaries.en.starTitle) &&
+    /supports? the creator in continuing to improve/i.test(clientInternals.dictionaries.en.starBody), '英文文案应是支持创作者的邀请');
   assertEqual(clientInternals.STAR_URL, 'https://github.com/angel291592/dsh-submodel');
 });
 await check('点星弹窗：文案回退支持宿主翻译与浏览器语言，不显示键名', () => {

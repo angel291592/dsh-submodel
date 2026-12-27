@@ -23,7 +23,7 @@
 [![ci](https://github.com/angel291592/dsh-submodel/actions/workflows/ci.yml/badge.svg)](https://github.com/angel291592/dsh-submodel/actions/workflows/ci.yml)
 [![Awesome DSH Plugin](https://awesome-dsh-plugin.com/badge.svg)](https://awesome-dsh-plugin.com/p/angel291592/dsh-submodel/)
 
-**1.3.1** · 团队队形自检默认开启：每个新任务先给一行可见自检，随新发现调整分工 · [完整变更](CHANGELOG.md)
+**1.3.3** · 点星邀请改为「希望得到您的支持，以便创作者持续优化」；内置自动更新，适配 DSH 0.4.0-rc.1 · [完整变更](CHANGELOG.md)
 
 ## 它适合谁
 

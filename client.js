@@ -60,8 +60,8 @@ window.__ModuleLoader__.load({
         invalidWarn: 'Enter a whole number greater than 0.', invalidGrace: 'Enter a number of seconds from 1 to 600.', invalidRetries: 'Enter 0, 1 or 2.',
         autoUpdate: 'Automatic updates', autoUpdateToggle: 'Keep this plugin up to date automatically',
         autoUpdateHelp: 'Checks for a newer version shortly after DSH starts and every 6 hours, then installs it through the plugin manager. Some updates apply right away; others finish after you restart DSH. Turn this off to update manually from the Plugins page.',
-        starTitle: 'Enjoying dsh-submodel?',
-        starBody: 'If this plugin saves you time, a star on GitHub helps others find it. It only takes a moment.',
+        starTitle: 'We would appreciate your support',
+        starBody: 'If this plugin is helpful to you, a star on GitHub supports the creator in continuing to improve it. It only takes a moment.',
         starAction: 'Star on GitHub', starLater: 'Maybe later',
       },
       zh: {
@@ -120,8 +120,8 @@ window.__ModuleLoader__.load({
         invalidWarn: '请输入大于 0 的整数。', invalidGrace: '请输入 1 到 600 之间的秒数。', invalidRetries: '请输入 0、1 或 2。',
         autoUpdate: '自动更新', autoUpdateToggle: '自动保持这个插件为最新版本',
         autoUpdateHelp: 'DSH 启动后不久会检查一次新版本，之后每 6 小时检查一次；发现新版本会在后台通过插件管理器安装。部分更新立即生效，其余在重启 DSH 后完成。关闭后可在「插件」页手动更新。',
-        starTitle: '觉得 dsh-submodel 好用吗？',
-        starBody: '如果这个插件帮你省了时间，欢迎到 GitHub 点个星，让更多人发现它。只需一小会儿。',
+        starTitle: '希望得到您的支持',
+        starBody: '如果这个插件对您有帮助，欢迎到 GitHub 点个星，以便创作者持续优化。只需一小会儿。',
         starAction: '去 GitHub 点星', starLater: '以后再说',
       },
     };

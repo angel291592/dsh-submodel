@@ -23,7 +23,7 @@ One-line install: `dsh plugin --profile <your-profile> add dsh-submodel`
 [![ci](https://github.com/angel291592/dsh-submodel/actions/workflows/ci.yml/badge.svg)](https://github.com/angel291592/dsh-submodel/actions/workflows/ci.yml)
 [![Awesome DSH Plugin](https://awesome-dsh-plugin.com/badge.svg)](https://awesome-dsh-plugin.com/p/angel291592/dsh-submodel/)
 
-**1.3.1** · Team formation self-check on by default: one visible line per new task, adjusted as new findings change the work · [full changelog](CHANGELOG.md)
+**1.3.3** · Star invitation reworded as a polite request for support; built-in automatic updates and DSH 0.4.0-rc.1 support · [full changelog](CHANGELOG.md)
 
 ## Who it is for
 
