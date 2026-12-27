@@ -171,8 +171,8 @@ jobs:
           node -e '
             const fs = require("fs");
             const data = JSON.parse(fs.readFileSync(process.env.RUNNER_TEMP + "/dry-run.json", "utf8"));
-            if (!data[0] || !Array.isArray(data[0].files) || data[0].files.length !== 16) {
-              console.error("npm pack --dry-run 文件数不是 16");
+            if (!data[0] || !Array.isArray(data[0].files) || data[0].files.length !== 17) {
+              console.error("npm pack --dry-run 文件数不是 17");
               process.exit(1);
             }
           '

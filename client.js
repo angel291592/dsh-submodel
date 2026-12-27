@@ -58,6 +58,11 @@ window.__ModuleLoader__.load({
         tiers: 'Apply to', executorTier: 'Cost-effective models', expertTier: 'Expert models',
         warnTokens: 'Remind me at this usage (tokens)', graceSeconds: 'Wait after the reminder (seconds)', maxRetries: 'Maximum number of model switches',
         invalidWarn: 'Enter a whole number greater than 0.', invalidGrace: 'Enter a number of seconds from 1 to 600.', invalidRetries: 'Enter 0, 1 or 2.',
+        autoUpdate: 'Automatic updates', autoUpdateToggle: 'Keep this plugin up to date automatically',
+        autoUpdateHelp: 'Checks for a newer version shortly after DSH starts and every 6 hours, then installs it through the plugin manager. Some updates apply right away; others finish after you restart DSH. Turn this off to update manually from the Plugins page.',
+        starTitle: 'Enjoying dsh-submodel?',
+        starBody: 'If this plugin saves you time, a star on GitHub helps others find it. It only takes a moment.',
+        starAction: 'Star on GitHub', starLater: 'Maybe later',
       },
       zh: {
         title: '派活设置', loading: '正在加载设置', unavailable: '当前配置环境没有可用的设置页。',
@@ -113,6 +118,11 @@ window.__ModuleLoader__.load({
         tiers: '应用于', executorTier: '性价比模型', expertTier: '专家模型',
         warnTokens: '用量达到多少时提醒（词元）', graceSeconds: '提醒后再等（秒）', maxRetries: '最多换几次模型',
         invalidWarn: '请输入大于 0 的整数。', invalidGrace: '请输入 1 到 600 之间的秒数。', invalidRetries: '请输入 0、1 或 2。',
+        autoUpdate: '自动更新', autoUpdateToggle: '自动保持这个插件为最新版本',
+        autoUpdateHelp: 'DSH 启动后不久会检查一次新版本，之后每 6 小时检查一次；发现新版本会在后台通过插件管理器安装。部分更新立即生效，其余在重启 DSH 后完成。关闭后可在「插件」页手动更新。',
+        starTitle: '觉得 dsh-submodel 好用吗？',
+        starBody: '如果这个插件帮你省了时间，欢迎到 GitHub 点个星，让更多人发现它。只需一小会儿。',
+        starAction: '去 GitHub 点星', starLater: '以后再说',
       },
     };
     const style = `
@@ -233,7 +243,22 @@ window.__ModuleLoader__.load({
         .submodel-settings button:not(:disabled):active {transform:none}
       }
     `;
-    const fields = ['modelGroups', 'watchdog'];
+    const starStyle = `
+      .submodel-star-root {pointer-events:none}
+      .submodel-star-scrim {position:fixed;inset:0;z-index:1000;display:grid;place-items:center;box-sizing:border-box;padding:24px;background:rgba(0,0,0,.42);pointer-events:auto}
+      .submodel-star-card {box-sizing:border-box;width:min(420px,100%);display:grid;justify-items:center;gap:12px;padding:28px 24px 22px;border:1px solid var(--dsw-alias-border-l2,rgba(128,128,128,.35));border-radius:16px;background:var(--dsw-alias-bg-module-platform,Canvas);color:var(--dsw-alias-label-primary,CanvasText);box-shadow:0 24px 64px rgba(0,0,0,.35);font:inherit;font-size:14px;line-height:1.55;text-align:center}
+      .submodel-star-badge {display:grid;place-items:center;width:48px;height:48px;border-radius:50%;font-size:24px;line-height:1;color:#b7791f;background:rgba(236,183,64,.18)}
+      .submodel-star-title {margin:0;font-size:17px;line-height:24px;font-weight:600}
+      .submodel-star-body {margin:0;color:var(--dsw-alias-label-secondary,inherit);text-wrap:pretty}
+      .submodel-star-actions {display:flex;flex-wrap:wrap;justify-content:center;gap:10px;width:100%;margin-top:8px}
+      .submodel-star-actions button {box-sizing:border-box;display:inline-flex;align-items:center;justify-content:center;min-height:36px;padding:0 16px;border:0;border-radius:9px;font:inherit;font-size:13px;font-weight:600;cursor:pointer}
+      .submodel-star-later {background:transparent;color:var(--dsw-alias-label-secondary,inherit);box-shadow:inset 0 0 0 1px var(--dsw-alias-border-l2,rgba(128,128,128,.35))}
+      .submodel-star-later:hover {background:var(--dsw-alias-interactive-bg-hover,rgba(128,128,128,.12))}
+      .submodel-star-action {color:var(--dsw-alias-label-primary-foreground,#fff);background:var(--dsw-alias-button-primary-fill,#4d6bfe)}
+      .submodel-star-action:hover {background:var(--dsw-alias-button-primary-hover,#3f5be0)}
+      .submodel-star-actions button:focus-visible {outline:2px solid var(--dsw-alias-state-business-primary,#4d6bfe);outline-offset:2px}
+    `;
+    const fields = ['modelGroups', 'watchdog', 'autoUpdate'];
     const pair = ({ provider, model }) => ({ provider, model });
     const keyOf = (route) => JSON.stringify([route?.provider, route?.model]);
     const hasPair = (route) => Boolean(route?.provider && route?.model);
@@ -525,6 +550,141 @@ window.__ModuleLoader__.load({
             error: error('maxRetries', 'invalidRetries'), onChange: val => update({ maxRetries: val }) }) : null) : null);
     }
 
+    function UpdateFields({ value, change, translate }) {
+      const checked = value !== false;
+      return element('section', { className: 'submodel-section', 'data-submodel-section': 'autoUpdate', 'aria-label': translate('autoUpdate') },
+        element('div', { className: 'submodel-section-head' }, element('h4', null, translate('autoUpdate'))),
+        element('label', { className: 'submodel-mode', 'data-checked': checked ? '' : undefined },
+          element('input', { type: 'checkbox', checked, 'data-submodel-field': 'autoUpdate',
+            onChange: event => change('autoUpdate', event.target.checked) }),
+          element('span', { className: 'submodel-mode-text' },
+            element('span', { className: 'submodel-mode-title' }, translate('autoUpdateToggle')),
+            element('span', { className: 'submodel-muted' }, translate('autoUpdateHelp')))));
+    }
+
+    const STAR_STORAGE_KEY = 'dsh-submodel:star-welcome-seen';
+    const STAR_PENDING_KEY = 'dsh-submodel:star-welcome-pending';
+    const STAR_EVENT = 'dsh-submodel:star-welcome';
+    const STAR_URL = 'https://github.com/angel291592/dsh-submodel';
+    let memoryStarSeen = false;
+    let memoryStarPending = false;
+
+    function starSeen() {
+      if (memoryStarSeen) return true;
+      try {
+        if (window.localStorage.getItem(STAR_STORAGE_KEY) === '1') {
+          memoryStarSeen = true;
+          return true;
+        }
+      } catch { /* 存储不可用时只用本次页面的内存标记。 */ }
+      return false;
+    }
+
+    function rememberStarSeen() {
+      memoryStarSeen = true;
+      memoryStarPending = false;
+      try {
+        window.localStorage.setItem(STAR_STORAGE_KEY, '1');
+        window.localStorage.removeItem(STAR_PENDING_KEY);
+      } catch { /* 同上。 */ }
+    }
+
+    function requestStar() {
+      if (starSeen()) return false;
+      memoryStarPending = true;
+      try {
+        window.localStorage.setItem(STAR_PENDING_KEY, '1');
+        window.dispatchEvent(new Event(STAR_EVENT));
+      } catch { /* 事件不可用时仍由待处理标记兜底。 */ }
+      return true;
+    }
+
+    function takeStarPending() {
+      let pending = memoryStarPending;
+      memoryStarPending = false;
+      try {
+        if (window.localStorage.getItem(STAR_PENDING_KEY) === '1') pending = true;
+        window.localStorage.removeItem(STAR_PENDING_KEY);
+      } catch { /* 只看内存标记。 */ }
+      return pending;
+    }
+
+    function starText(t, key) {
+      if (typeof t === 'function') {
+        try {
+          const value = t(key);
+          if (typeof value === 'string' && value !== '' && value !== key) return value;
+        } catch { /* 回退到本地文案。 */ }
+      }
+      let language = 'en';
+      try {
+        const lang = (typeof document !== 'undefined' && document.documentElement?.lang) ||
+          (typeof navigator !== 'undefined' && navigator.language) || '';
+        if (String(lang).toLowerCase().startsWith('zh')) language = 'zh';
+      } catch { /* 默认英文。 */ }
+      return dictionaries[language]?.[key] ?? dictionaries.en[key] ?? key;
+    }
+
+    function StarDialog({ t, onClose }) {
+      const titleId = useId();
+      const bodyId = useId();
+      const primary = useRef(null);
+      useEffect(() => {
+        const onKey = (event) => { if (event.key === 'Escape') onClose(); };
+        window.addEventListener('keydown', onKey);
+        return () => window.removeEventListener('keydown', onKey);
+      }, [onClose]);
+      useEffect(() => { try { primary.current?.focus?.(); } catch { /* 忽略焦点失败。 */ } }, []);
+      const openStar = () => {
+        try { window.open(STAR_URL, '_blank', 'noopener,noreferrer'); } catch { /* 忽略弹窗拦截。 */ }
+        onClose();
+      };
+      return element('div', { className: 'submodel-star-scrim', role: 'presentation',
+        onMouseDown: event => { if (event.target === event.currentTarget) onClose(); } },
+        element('div', { className: 'submodel-star-card', role: 'dialog', 'aria-modal': 'true',
+          'aria-labelledby': titleId, 'aria-describedby': bodyId },
+          element('div', { className: 'submodel-star-badge', 'aria-hidden': 'true' }, '★'),
+          element('h3', { id: titleId, className: 'submodel-star-title' }, starText(t, 'starTitle')),
+          element('p', { id: bodyId, className: 'submodel-star-body' }, starText(t, 'starBody')),
+          element('div', { className: 'submodel-star-actions' },
+            element('button', { type: 'button', className: 'submodel-star-later', onClick: onClose }, starText(t, 'starLater')),
+            element('button', { type: 'button', className: 'submodel-star-action', ref: primary, onClick: openStar }, starText(t, 'starAction')))));
+    }
+
+    function StarHost({ t }) {
+      const [open, setOpen] = useState(false);
+      useEffect(() => {
+        if (takeStarPending()) { setOpen(true); return undefined; }
+        if (starSeen()) return undefined;
+        let alive = true;
+        let timer;
+        const show = () => {
+          if (!alive || starSeen()) return;
+          if (timer !== undefined) { clearTimeout(timer); timer = undefined; }
+          memoryStarPending = false;
+          try { window.localStorage.removeItem(STAR_PENDING_KEY); } catch { /* 忽略存储失败。 */ }
+          setOpen(true);
+        };
+        window.addEventListener(STAR_EVENT, show);
+        timer = setTimeout(show, 1200);
+        return () => {
+          alive = false;
+          if (timer !== undefined) clearTimeout(timer);
+          window.removeEventListener(STAR_EVENT, show);
+        };
+      }, []);
+      if (!open) return null;
+      const close = () => { setOpen(false); rememberStarSeen(); };
+      return element('div', { className: 'submodel-star-root' },
+        element('style', null, starStyle),
+        element(StarDialog, { t, onClose: close }));
+    }
+
+    function StarActivation() {
+      useEffect(() => { requestStar(); }, []);
+      return null;
+    }
+
     function makeEditor({ form, authForm, mirror, generation, getRemote, catalogCall }) {
       const snapshotSource = sourceOf(form);
       const authSource = sourceOf(authForm);
@@ -664,6 +824,8 @@ window.__ModuleLoader__.load({
           for (const field of fields) {
             if (equal(changes[field], current.value[field])) delete changes[field];
             else if (field === 'watchdog' && changes.watchdog && !equal(draft.source.watchdog, current.value.watchdog)) overlap = true;
+            else if (field === 'autoUpdate' && Object.hasOwn(changes, 'autoUpdate') &&
+              !equal(draft.source.autoUpdate, current.value.autoUpdate)) overlap = true;
           }
           const changed = Object.keys(changes).length > 0;
           setDraft(changed ? { ...draft, changes, source: current.value, revision: current.revision, epoch } : null);
@@ -751,7 +913,8 @@ window.__ModuleLoader__.load({
               element(ModelFields, { settings, legacyLists: !saved.value.modelGroups?.executors &&
                 (saved.value.fallbacks?.length > 0 || saved.value.watchdog?.mode === 'retry'),
                 change: edit, models: availableModels, catalog, catalogStatus: catalogState.status, reloadCatalog, allowed, grant, translate }),
-              element(MonitoringFields, { value: settings.watchdog, grouped: Boolean(settings.modelGroups?.executors), change: edit, translate })),
+              element(MonitoringFields, { value: settings.watchdog, grouped: Boolean(settings.modelGroups?.executors), change: edit, translate }),
+              element(UpdateFields, { value: settings.autoUpdate, change: edit, translate })),
             element('div', { className: 'submodel-savebar',
               'data-pinned': changed || saving || isStale || banner !== '' || feedback !== '' ? '' : undefined },
               feedbackLine,
@@ -804,6 +967,12 @@ window.__ModuleLoader__.load({
         ctx.slots.inject('plugins.bundle.config', () => ctx.slots.register({
           name: 'plugins.bundle.config', id: 'submodel-settings', key: 'dsh-submodel', locale: namespace,
         }, Panel));
+        ctx.slots.inject('shell.overlay', () => ctx.slots.register({
+          name: 'shell.overlay', id: 'submodel-star-welcome', locale: namespace,
+        }, StarHost));
+        ctx.slots.inject('plugins.bundle.activation', () => ctx.slots.register({
+          name: 'plugins.bundle.activation', key: 'dsh-submodel',
+        }, StarActivation));
       },
     };
   },

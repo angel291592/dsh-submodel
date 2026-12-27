@@ -2,6 +2,43 @@
 
 本包是作者自建路由插件策略层的公版化产物；公开名定为 `dsh-submodel`。
 
+## 1.3.2（2026-12-27）
+
+**适配 DSH 0.4.0-rc.1、加入后台自动更新，并在安装或更新后邀请点星。** 修复新宿主上看护改派收不到请求失败的问题；默认通过宿主的插件管理器自动检查并安装稳定新版本；首次打开 DSH 时弹出一次可关闭的 GitHub 点星卡片。
+
+### 新增
+
+- **后台自动更新**（`lib/auto-update.js`、`lib/index.js`、`lib/config.js`、`client.js`）：新增配置项 `autoUpdate`，默认 `true`，设置页新增「自动更新」开关；该字段按宿主设置服务要求标记为可实时保存的 volatile 字段，在设置页关闭并保存后立即生效（下一轮不访问 registry、不安装），重新开启也无须重启。开启后插件启动约 30 秒检查一次，之后每 6 小时检查一次，发现新版本后直接调用宿主插件管理器的更新接口安装；检查或安装失败按 1 分钟起步、最长 30 分钟的指数退避重试。只跟随 npm `latest` 标签的稳定正式版（`x.y.z`），跳过预发布、已弃用、与当前 DSH 不兼容或不是 bundle 的版本。安装结果若立即生效或需要重启都会记录日志并停止本实例的后续检查；若宿主没有更新接口、插件不是通过插件管理器安装（`not-updatable`）或当前版本不是稳定版，则安静跳过或停止，不影响派活功能。自动更新与派活总开关 `enabled` 相互独立；关闭后仍可在插件页手动更新。所有定时器在插件卸载时清理，不向宿主之外发送数据，也不需要额外令牌。
+- **首次点星提示**（`client.js`）：通过宿主的全局浮层与插件启用引导挂载点，在安装或更新并启用后首次打开 DSH 时弹出一次欢迎卡片（延迟约 1.2 秒）。点「去 GitHub 点星」在新标签页打开项目主页，点「以后再说」、点关闭、按 Esc 或点遮罩都关闭弹窗；是否已经提示只记在当前浏览器的本地存储（不可用时退化为本次页面内只提示一次），不上传任何信息，也不阻塞其他界面。文案中英双语，颜色使用宿主主题变量并适配亮暗主题。
+
+### 修复
+
+- **DSH 0.4.0-rc.1 看护改派兼容**（`lib/watchdog.js`）：0.4 起请求终态改由 `agent/request-finish` 事件承载，旧的 `agent/request-error` 不再触发，导致看护收不到失败信息而无法按原逻辑改派。现在同时保留旧事件监听，并新增 `agent/request-finish` 监听：只在终态原因 `reason.kind === 'error'` 时记录失败（含 `config.provider`、`reason.failure`、`retryPolicy`），成功、取消、超限等终态一律忽略；其余派活、守卫、看护逻辑未改。
+
+### 为什么
+
+DSH Desktop 更新到 0.4.0-rc.1 后，看护的失败记录依赖旧事件，若不处理会静默失效。用户此前每次更新都需要手动到插件页点更新，希望像其他插件一样能自动保持最新；同时安装其他插件时出现过 GitHub 点星邀请，希望本插件也提供同样的一次性邀请。自动更新只使用宿主公开接口并保守地只装稳定正式版，避免在后台引入预发布回归；点星提示做成只出现一次且随时可关闭，不打扰日常使用。
+
+### DSH 0.4.0-rc.1 兼容性核对
+
+- **版本**：`npm view @deepseek-ai/dsh dist-tags --json` 返回 `latest: 0.3.0-rc.5`、`next: 0.4.0-rc.1`、`alpha: 0.4.0-alpha.3`；本机 DSH Desktop 实际运行 `0.4.0-rc.1`（`next` 通道）。按“npm `latest` 为主、兼顾本机版本”的要求，本次同时验证 `0.4.0-rc.1` 与 `0.3.0-rc.5`。`engines.dsh` 仍为 `>=0.2.2-rc.5`，不设上界。
+- **源码核对**：对比 0.3.0-rc.5 与 0.4.0-rc.1 的宿主接口，本插件用到的 `pluginManager`（含 `listVersions`、`updateBundle` 及版本列表/更新结果类型）、设置、子代理、工具与槽位均保留；破坏性变化是请求错误事件迁移到 `agent/request-finish`，已按上节修复。插件管理器接口同时用于更新：`listVersions(name, options?, signal?)` 返回 `{status:'listed', installed, registry, versions:[{version, tags, prerelease, deprecated?, bundle, incompatible?}]}` 或 `{status:'refused', problem}`；`updateBundle(name, version, {requestId, registry?})` 返回 `{from, to, step, result:{application}}`，与实现逐项对齐。
+- **默认测试版本对齐**：`scripts/dsh-docker.ps1`、`tests/docker/Dockerfile` 与 `tests/docker/README.md` 的默认 DSH 版本更新为 `0.4.0-rc.1`；`0.3.0-rc.5` 的旧验证记录保留。
+
+### 验证
+
+- 语法检查：`node --check lib/auto-update.js`、`node --check lib/watchdog.js`、`node --check lib/index.js`、`node --check lib/config.js`、`node --check client.js` 均退出 0（随离线测试执行）。
+- 离线门禁：`node tests/unit/flash-routing-fixture.mjs ./lib` → **198** 条检查，`failed: 0`（新增自动更新的版本筛选、稳定正式版过滤、退避重试、立即生效/需重启/失败/不支持接口等分支，以及设置页实时开关/查询完成前关闭的分支；另有设置页自动更新开关、点星弹窗的本地去重与中英文文案回退）；`node tests/unit/public-profile-smoke.mjs` → **10** 条断言，`failed: 0`；`python -m unittest discover -s tests/unit -v` → **7** 个用例 `OK`；`npm test` 退出码 0（版本号更新为 1.3.2 并修复 volatile 字段后复跑仍全绿）。
+- **隔离容器验证**：`pwsh scripts/dsh-docker.ps1 verify -DshVersion 0.4.0-rc.1` 与 `verify -DshVersion 0.3.0-rc.5` 均通过：真实宿主安装本仓库 1.3.2，配置合成含本插件、版本与源码一致、源码语法检查通过、Web 启动提供本插件客户端模块且启动日志无本插件报错。
+- **隔离真实 Web 界面验证**（`0.4.0-rc.1` 容器，全新临时数据卷，不触碰本机 Desktop profile；仅验证界面与宿主设置接口，未调用模型）：首次打开页面真实渲染出点星弹窗（标题、正文、「以后再说」「去 GitHub 点星」），点击「去 GitHub 点星」关闭弹窗、写入本地已提示标记并实测发出 `https://github.com/angel291592/dsh-submodel` 请求，刷新后不再弹出；新会话点「以后再说」同样关闭且只弹一次。插件设置页真实渲染「自动更新」区块，默认勾选；点击关闭并保存，宿主设置接口返回成功，刷新后仍为关闭；重新开启并保存，刷新后仍为开启，页面无脚本报错。首次实测曾发现 `autoUpdate` 未标记 volatile 导致宿主拒绝保存（`Config field "autoUpdate" is not volatile`），已修复并复测通过。
+- **发布包门禁**：`scripts/verify-package.mjs` 的候选版本更新为 `1.3.2`，白名单加入 `lib/auto-update.js`（共 17 个文件），并核对清单、内容摘要与隐私路径检查。
+- **未验证**：未在真实用户环境中等待一次线上新版本自动安装全流程（测试用注入的时钟与替身覆盖各分支）；真实模型派活与看护改派未在本轮重新消耗额度验证，0.4 兼容性基于宿主源码与接口类型核对、离线回归、隔离启动与真实 Web 界面检查。点星弹窗与设置页在隔离 Chromium 浏览器中完成真实交互，未逐一覆盖所有桌面端主题与系统自带 WebView 差异。
+
+### 回滚
+
+- 只关自动更新：在设置页关闭「自动更新」并保存即生效；也可把 `autoUpdate` 设为 `false` 后重启 profile。点星提示不提供配置项，关闭或点星后不会再次出现，清除浏览器本地存储可按需重新触发。
+- 不移动既有 tag；降回 1.3.1 会失去 0.4 看护兼容与自动更新，不建议。
+
 ## 1.3.1（2026-12-19）
 
 **修复 1.3.0 更新后团队队形自检在用户侧几乎“消失”的回归。** 现在每次新的实际任务都会在动手前先给一行可见的「队形自检：…」，同时保留 1.3.0 的按事实重判、不按轮次重复检查。

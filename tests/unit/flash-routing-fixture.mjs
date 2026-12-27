@@ -68,6 +68,7 @@ const setup = await import(setupUrl);
 const teamFit = await import(teamFitUrl);
 const entry = await import(entryUrl);
 const { installWatchdog, sumUsage } = await import(pathToFileURL(resolvePath(libDir, 'watchdog.js')).href);
+const autoUpdate = await import(pathToFileURL(resolvePath(libDir, 'auto-update.js')).href);
 const { default: schema } = await import('@deepseek-ai/schemastery');
 
 /**
@@ -2771,13 +2772,19 @@ await check('Config：实时字段可重建，宿主保留严格校验，默认�
   const config = entry.Config({});
   assertEqual(config.watchdog.get(), { mode: 'off', tiers: ['expert'], warnTokens: 100000, graceMs: 60000, maxRetries: 1 });
   assertEqual(config.fallbacks.get(), []);
-  const fields = Object.fromEntries(['executor', 'experts', 'economyRoutes', 'fallbacks', 'modelGroups', 'watchdog'].map(name => {
+  const fields = Object.fromEntries(['executor', 'experts', 'economyRoutes', 'fallbacks', 'modelGroups', 'watchdog', 'autoUpdate'].map(name => {
     const shape = new schema(entry.Config.dict[name].toJSON());
     delete shape.meta.volatile;
     return [name, shape];
   }));
   const wire = new schema(JSON.parse(JSON.stringify(schema.object(fields).toJSON())));
   assertEqual(wire({}).watchdog, config.watchdog.get());
+  assertEqual(config.autoUpdate.get(), true, '自动更新默认开启');
+  assertEqual(entry.Config({ autoUpdate: false }).autoUpdate.get(), false, '显式关闭必须保留');
+  assertEqual(wire({}).autoUpdate, true, '宿主重排后的表单字段仍保留默认开启');
+  assertEqual(wire({ autoUpdate: false }).autoUpdate, false, '宿主重排后的表单字段仍可关闭');
+  assertEqual(new schema(entry.Config.dict.autoUpdate.toJSON()).meta.volatile, true,
+    'autoUpdate 必须是 volatile 字段，否则宿主设置服务拒绝保存');
   assertEqual(wire({}).modelGroups, 'legacy');
   const primary = { provider: 'synthetic-provider', model: 'example-a' };
   const groups = { executors: [{ ...primary, note: '代码优先', reasoningEffort: '' }], experts: [] };
@@ -2795,6 +2802,7 @@ await check('Config：实时字段可重建，宿主保留严格校验，默认�
     { watchdog: { tiers: ['expert', 'expert'] } }, { watchdog: { tiers: [] } },
     { watchdog: { mode: 'unknown' } }, { watchdog: { warnTokens: 2 ** 53 } },
     { watchdog: { warnTokens: 1.5 } }, { watchdog: { graceMs: 999 } }, { watchdog: { maxRetries: 3 } },
+    { autoUpdate: 'yes' }, { autoUpdate: 1 },
   ]) assertThrows(() => entry.Config(invalid));
 });
 
@@ -2844,7 +2852,9 @@ function monitorFixture(options = {}) {
     return () => set.delete(handler);
   }
   function emit(name, ...values) {
-    for (const handler of [...(listeners.get(name) ?? [])]) handler(...values);
+    let result;
+    for (const handler of [...(listeners.get(name) ?? [])]) result = handler(...values);
+    return result;
   }
   const clock = {
     setTimeout(fn, delay) { const id = ++serial; timers.set(id, { fn, at: now + delay }); return id; },
@@ -2928,8 +2938,15 @@ function monitorFixture(options = {}) {
         ] });
         emit('usage', child.session, 'tokenUsage');
       },
-      fail({ reason = 'error', code = 'RATE_LIMIT', step = 1, end = true, retryPolicy } = {}) {
-        emit('agent/request-error', { agent: child, turn: 1, step, provider: route.provider, failure: { code }, retryPolicy }, () => {});
+      fail({ reason = 'error', code = 'RATE_LIMIT', step = 1, end = true, retryPolicy, finish = options.newHost } = {}) {
+        if (finish) {
+          let continued = false;
+          const result = emit('agent/request-finish', { agent: child, turn: 1, step, config: { provider: route.provider },
+            reason: { kind: reason, failure: { code } }, retryPolicy }, () => { continued = true; return 'fixture-next'; });
+          if (!continued || result !== 'fixture-next') throw new Error('agent/request-finish 中间件没有继续调用 next()');
+        } else {
+          emit('agent/request-error', { agent: child, turn: 1, step, provider: route.provider, failure: { code }, retryPolicy }, () => {});
+        }
         log('turn/end', { turn: 1, reason: { kind: reason, error: { code } } });
         children.delete(child.id);
         emit('agent/disposed', { agent: child });
@@ -3622,18 +3639,57 @@ function loadClientInternals() {
   assert(returnAt >= 0, 'client.js 的模块返回结构已变化：找不到 return 标记');
   const eol = clientSource.includes('\r\n') ? '\r\n' : '\n';
   const instrumented = clientSource.slice(0, returnAt)
-    + `return {${eol}      __clientForTest: { directoryOf, watchdogFields, readinessOf, dictionaries, keyOf, modeLabels, statusTones, modelCatalogCall },${eol}      `
+    + `return {${eol}      __clientForTest: { directoryOf, watchdogFields, readinessOf, dictionaries, keyOf, modeLabels, statusTones, modelCatalogCall,`
+    + ` UpdateFields, StarHost, StarActivation, StarDialog, starText, starSeen, rememberStarSeen, requestStar, takeStarPending, starStyle,`
+    + ` STAR_URL, STAR_EVENT, STAR_STORAGE_KEY, STAR_PENDING_KEY },${eol}      `
     + clientSource.slice(returnAt + 'return {'.length);
+  const hookRuntime = { current: null };
   const react = {
-    createElement: () => null,
-    useEffect: () => undefined,
-    useId: () => 'fixture-id',
-    useRef: () => ({ current: false }),
-    useState: (initial) => [initial, () => undefined],
+    createElement: (type, props, ...children) => ({ type, props: props ?? {}, children }),
+    useEffect: (fn) => {
+      const instance = hookRuntime.current;
+      if (instance) instance.effects[instance.index++] = fn;
+    },
+    useId: () => {
+      if (hookRuntime.current) hookRuntime.current.index += 1;
+      return 'fixture-id';
+    },
+    useRef: (initial) => {
+      const instance = hookRuntime.current;
+      const index = instance.index++;
+      if (!(index in instance.refs)) instance.refs[index] = { current: initial };
+      return instance.refs[index];
+    },
+    useState: (initial) => {
+      const instance = hookRuntime.current;
+      const index = instance.index++;
+      if (!(index in instance.states)) instance.states[index] = typeof initial === 'function' ? initial() : initial;
+      return [instance.states[index], (value) => {
+        instance.states[index] = typeof value === 'function' ? value(instance.states[index]) : value;
+      }];
+    },
     useSyncExternalStore: () => undefined,
   };
   let testedModule;
+  const storage = new Map();
+  const windowListeners = new Map();
+  const opened = [];
   const fakeWindow = {
+    localStorage: {
+      getItem: (key) => (storage.has(key) ? storage.get(key) : null),
+      setItem: (key, value) => { storage.set(key, String(value)); },
+      removeItem: (key) => { storage.delete(key); },
+    },
+    addEventListener: (name, handler) => {
+      if (!windowListeners.has(name)) windowListeners.set(name, new Set());
+      windowListeners.get(name).add(handler);
+    },
+    removeEventListener: (name, handler) => { windowListeners.get(name)?.delete(handler); },
+    dispatchEvent: (event) => {
+      for (const handler of [...(windowListeners.get(event.type) ?? [])]) handler(event);
+      return true;
+    },
+    open: (...args) => { opened.push(args); return {}; },
     __ModuleLoader__: {
       load: ({ factory }) => {
         testedModule = factory((name) => (name === 'react' ? react : undefined));
@@ -3642,7 +3698,29 @@ function loadClientInternals() {
   };
   new Function('window', instrumented)(fakeWindow);
   assert(typeof testedModule?.__clientForTest?.directoryOf === 'function', 'client.js 未暴露目录投影函数');
-  return { ...testedModule.__clientForTest, source: clientSource };
+  const createHookInstance = (Component, props) => {
+    const instance = { states: [], refs: [], effects: [], cleanups: [], index: 0 };
+    const render = () => {
+      instance.index = 0;
+      hookRuntime.current = instance;
+      try { return Component(props); } finally { hookRuntime.current = null; }
+    };
+    const runEffects = () => {
+      for (let index = 0; index < instance.effects.length; index += 1) {
+        const effect = instance.effects[index];
+        if (typeof effect !== 'function') continue;
+        instance.effects[index] = undefined;
+        const cleanup = effect();
+        if (typeof cleanup === 'function') instance.cleanups[index] = cleanup;
+      }
+    };
+    const unmount = () => {
+      for (const cleanup of instance.cleanups) if (typeof cleanup === 'function') cleanup();
+      instance.cleanups = [];
+    };
+    return { instance, render, runEffects, unmount };
+  };
+  return { ...testedModule.__clientForTest, source: clientSource, fakeWindow, storage, windowListeners, opened, createHookInstance };
 }
 const clientInternals = loadClientInternals();
 const clientDirectoryOf = clientInternals.directoryOf;
@@ -3784,6 +3862,553 @@ await check('设置页文案：页面引用的文案键在字典里都存在', (
   for (const key of Object.keys(clientInternals.statusTones)) referenced.add(key);
   assertEqual([...referenced].filter((key) => !Object.hasOwn(clientDictionaries.en, key)), [], '页面引用了字典里没有的文案键');
   return `${referenced.size} 个键`;
+});
+
+// ── 15. 自动更新：只跟随 npm latest 稳定版，退避重试，成功后停手 ────────────────────
+function makeAutoClock() {
+  let current = 0;
+  let serial = 0;
+  const timers = new Map();
+  const clock = {
+    setTimeout(fn, ms) {
+      const handle = { id: ++serial };
+      timers.set(handle, { fn, at: current + ms, delay: ms });
+      return handle;
+    },
+    clearTimeout(handle) { timers.delete(handle); },
+  };
+  const flush = async () => { for (let i = 0; i < 12; i += 1) await Promise.resolve(); };
+  const advance = async (ms) => {
+    const end = current + ms;
+    for (;;) {
+      let next;
+      for (const [handle, entry] of timers) {
+        if (entry.at <= end && (!next || entry.at < next[1].at)) next = [handle, entry];
+      }
+      if (!next) break;
+      timers.delete(next[0]);
+      current = next[1].at;
+      next[1].fn();
+      await flush();
+    }
+    current = end;
+    await flush();
+  };
+  const delays = () => [...timers.values()].map((entry) => entry.delay).sort((a, b) => a - b);
+  return { clock, timers, advance, flush, delays, getNow: () => current };
+}
+function startAuto(c, manager, options = {}) {
+  const logs = [];
+  const logger = {
+    info: (text) => { logs.push({ level: 'info', text }); },
+    warn: (text) => { logs.push({ level: 'warn', text }); },
+  };
+  const ctx = { logger, get: (name) => (name === 'pluginManager' ? manager : undefined) };
+  const stop = autoUpdate.startAutoUpdate({
+    ctx, logger, clock: c.clock, now: () => 1700000000000, random: () => 0.5, ...options,
+  });
+  return { stop, logs };
+}
+const versionEntry = (version, extra = {}) => ({ version, bundle: true, prerelease: false, tags: ['latest'], ...extra });
+await check('自动更新：版本解析只接受 x.y.z，只挑 latest 稳定 bundle 升级', () => {
+  assertEqual(autoUpdate.parseStableVersion('1.4.0'), [1, 4, 0]);
+  for (const bad of ['v1.2.3', '1.2', '1.2.3-beta.1', '01.2.3', '1.2.3.4', '', ' 1.2.3', null, 123]) {
+    assertEqual(autoUpdate.parseStableVersion(bad), null, `非稳定正式版不得通过：${String(bad)}`);
+  }
+  const [a, b, c] = ['1.2.3', '1.2.4', '2.0.0'].map(autoUpdate.parseStableVersion);
+  assert(autoUpdate.compareVersions(a, b) < 0 && autoUpdate.compareVersions(b, c) < 0 && autoUpdate.compareVersions(a, a) === 0);
+  const list = [
+    versionEntry('1.4.0'),
+    versionEntry('1.10.0'),
+    versionEntry('1.5.0', { tags: ['next'] }),
+    versionEntry('1.6.0', { prerelease: true }),
+    versionEntry('1.7.0', { bundle: false }),
+    versionEntry('1.8.0', { deprecated: 'broken' }),
+    versionEntry('1.9.0', { incompatible: ['dsh'] }),
+    versionEntry('2.0.0-beta.1'),
+    versionEntry('1.3.1'),
+  ];
+  assertEqual(autoUpdate.pickUpdateVersion(list, '1.3.1'), '1.10.0', '应取带 latest 的最高稳定版本');
+  assertEqual(autoUpdate.pickUpdateVersion([versionEntry('1.4.0', { tags: ['next', 'latest'] })], '1.3.1'), '1.4.0',
+    '同时带 next 与 latest 的稳定版仍可更新');
+  assertEqual(autoUpdate.pickUpdateVersion([versionEntry('1.4.0', { deprecated: '  ' })], '1.3.1'), '1.4.0');
+  assertEqual(autoUpdate.pickUpdateVersion([versionEntry('1.4.0', { incompatible: [] })], '1.3.1'), '1.4.0');
+  assertEqual(autoUpdate.pickUpdateVersion([versionEntry('1.3.1'), versionEntry('1.2.9')], '1.3.1'), undefined, '不得降级或重装同版本');
+  assertEqual(autoUpdate.pickUpdateVersion(list, '1.4.0-rc.1'), undefined, '当前版本不是正式版时不自动升级');
+  assertEqual(autoUpdate.pickUpdateVersion(undefined, '1.3.1'), undefined);
+});
+await check('自动更新：发现新版本后经插件管理器安装，生效后停止定时器', async () => {
+  const c = makeAutoClock();
+  const listCalls = [];
+  const updateCalls = [];
+  const manager = {
+    listVersions: async (...args) => {
+      listCalls.push(args);
+      return { status: 'listed', installed: '1.3.1', registry: 'https://registry.npmjs.org', versions: [versionEntry('1.4.0')] };
+    },
+    updateBundle: async (...args) => {
+      updateCalls.push(args);
+      return { to: '1.4.0', step: 'update', result: { application: 'applied' } };
+    },
+  };
+  const { stop, logs } = startAuto(c, manager, { initialDelayMs: 100 });
+  assertEqual(c.delays(), [100], '启动后应安排一次首次检查');
+  await c.advance(99);
+  assertEqual(listCalls.length, 0, '首次检查前不得提前查询');
+  await c.advance(1);
+  assertEqual(listCalls.length, 1);
+  assertEqual(listCalls[0][0], 'dsh-submodel');
+  assertEqual(listCalls[0][1], undefined);
+  assert(listCalls[0][2] instanceof AbortSignal, '查询必须带取消信号');
+  assertEqual(updateCalls.length, 1);
+  assertEqual(updateCalls[0][0], 'dsh-submodel');
+  assertEqual(updateCalls[0][1], '1.4.0');
+  assert(/^dsh-submodel-auto-1700000000000-[a-z0-9]+$/.test(updateCalls[0][2].requestId), '安装请求应带唯一请求号');
+  assertEqual(updateCalls[0][2].registry, 'https://registry.npmjs.org');
+  assertEqual(c.delays(), [], '新版本生效后应停止轮询');
+  assert(logs.some((line) => line.level === 'info' && line.text.includes('已自动更新到 1.4.0')));
+  stop();
+  stop();
+  await c.advance(10_000_000);
+  assertEqual(listCalls.length, 1, '停止后不得再触发后台检查');
+});
+await check('自动更新：没有可更新版本时按 6 小时间隔轮询，stop 可随时释放', async () => {
+  const c = makeAutoClock();
+  let listCalls = 0;
+  const manager = {
+    listVersions: async () => {
+      listCalls += 1;
+      return { status: 'listed', installed: '1.4.0', versions: [versionEntry('1.4.0')] };
+    },
+    updateBundle: async () => { throw new Error('不应调用'); },
+  };
+  const { stop, logs } = startAuto(c, manager, { initialDelayMs: 50, intervalMs: 1000, checkTimeoutMs: 5000 });
+  await c.advance(50);
+  assertEqual(listCalls, 1);
+  assertEqual(c.delays(), [1000]);
+  await c.advance(999);
+  assertEqual(listCalls, 1);
+  await c.advance(1);
+  assertEqual(listCalls, 2);
+  assert(logs.some((line) => line.text.includes('已是最新可用版本（1.4.0）')));
+  stop();
+  assertEqual(c.delays(), []);
+  await c.advance(1000);
+  assertEqual(listCalls, 2);
+});
+await check('自动更新：检查失败按 1 分钟起步指数退避、上限 30 分钟，恢复后回到正常间隔', async () => {
+  const c = makeAutoClock();
+  let attempts = 0;
+  const manager = {
+    listVersions: async () => {
+      attempts += 1;
+      if (attempts <= 3) throw Object.assign(new Error('secret https://token@example.invalid'), { code: 'NETWORK' });
+      return { status: 'listed', installed: '1.4.0', versions: [versionEntry('1.4.0')] };
+    },
+    updateBundle: async () => ({}),
+  };
+  const { stop, logs } = startAuto(c, manager, {
+    initialDelayMs: 100, retryBaseMs: 100, retryMaxMs: 250, intervalMs: 1000, checkTimeoutMs: 5000,
+  });
+  await c.advance(100);
+  assertEqual([attempts, c.delays()], [1, [100]]);
+  await c.advance(99);
+  assertEqual(attempts, 1);
+  await c.advance(1);
+  assertEqual([attempts, c.delays()], [2, [200]]);
+  await c.advance(199);
+  assertEqual(attempts, 2);
+  await c.advance(1);
+  assertEqual([attempts, c.delays()], [3, [250]], '连续失败应退避并封顶');
+  await c.advance(249);
+  assertEqual(attempts, 3);
+  await c.advance(1);
+  assertEqual([attempts, c.delays()], [4, [1000]], '成功后恢复常规间隔而非继续退避');
+  await c.advance(999);
+  assertEqual(attempts, 4);
+  await c.advance(1);
+  assertEqual(attempts, 5);
+  const warnings = logs.filter((line) => line.level === 'warn');
+  assertEqual(warnings.length, 3);
+  assert(warnings.every((line) => line.text.includes('NETWORK')), '告警只显示错误码');
+  assert(logs.every((line) => !line.text.includes('secret') && !line.text.includes('token')), '日志不得泄露错误详情或地址');
+  stop();
+});
+await check('自动更新：不是管理器安装的版本时停手；其它拒绝或未知返回重试', async () => {
+  for (const scenario of [
+    { listing: { status: 'refused', problem: 'not-updatable' }, level: 'info', text: '跳过自动更新', retry: false },
+    { listing: { status: 'refused', problem: 'busy' }, level: 'warn', text: 'busy', retry: true },
+    { listing: { status: 'mystery' }, level: 'warn', text: '无法识别', retry: true },
+  ]) {
+    const c = makeAutoClock();
+    const manager = { listVersions: async () => scenario.listing, updateBundle: async () => ({}) };
+    const { stop, logs } = startAuto(c, manager, { initialDelayMs: 10, retryBaseMs: 60 });
+    await c.advance(10);
+    assertEqual(c.delays(), scenario.retry ? [60] : [], `${scenario.listing.problem ?? scenario.listing.status} 的后续调度不符`);
+    const last = logs.at(-1);
+    assertEqual(last?.level, scenario.level);
+    assert(last.text.includes(scenario.text), `日志应说明 ${scenario.text}：${last?.text}`);
+    stop();
+  }
+});
+await check('自动更新：安装失败、移除步骤或未确认生效时继续重试，需重启时停手并提示', async () => {
+  const scenarios = [
+    { name: '安装抛错', update: async () => { throw Object.assign(new Error('private detail'), { code: 'EACCES' }); }, level: 'warn', text: 'EACCES', retry: true },
+    { name: '移除步骤', update: async () => ({ to: '1.4.0', step: 'remove', result: { application: 'applied' } }), level: 'warn', text: '阶段 remove', retry: true },
+    { name: '未确认生效', update: async () => ({ to: '1.4.0', step: 'update', result: { application: 'pending' } }), level: 'warn', text: 'pending', retry: true },
+    { name: '无返回值', update: async () => undefined, level: 'warn', text: 'unknown', retry: true },
+    { name: '需重启', update: async () => ({ to: '1.4.0', step: 'update', result: { application: 'restart-required' } }), level: 'info', text: '重启 DSH 后生效', retry: false },
+  ];
+  for (const scenario of scenarios) {
+    const c = makeAutoClock();
+    const manager = {
+      listVersions: async () => ({ status: 'listed', installed: '1.3.1', versions: [versionEntry('1.4.0')] }),
+      updateBundle: scenario.update,
+    };
+    const { stop, logs } = startAuto(c, manager, { initialDelayMs: 10, retryBaseMs: 70, retryMaxMs: 500 });
+    await c.advance(10);
+    assertEqual(c.delays(), scenario.retry ? [70] : [], `${scenario.name} 的后续调度不符`);
+    const last = logs.at(-1);
+    assertEqual(last?.level, scenario.level, `${scenario.name} 日志级别不符`);
+    assert(last.text.includes(scenario.text), `${scenario.name} 日志应包含 ${scenario.text}：${last?.text}`);
+    assert(!last.text.includes('private detail'), '安装错误详情不得进入日志');
+    stop();
+  }
+});
+await check('自动更新：检查超时主动中断并进入重试，不会永久卡住', async () => {
+  const c = makeAutoClock();
+  let calls = 0;
+  let signalSeen;
+  const manager = {
+    listVersions: (...args) => {
+      calls += 1;
+      signalSeen = args[2];
+      return new Promise((_, reject) => {
+        signalSeen.addEventListener('abort', () => reject(Object.assign(new Error('aborted'), { name: 'AbortError' })));
+      });
+    },
+    updateBundle: async () => ({}),
+  };
+  const { stop, logs } = startAuto(c, manager, { initialDelayMs: 10, checkTimeoutMs: 50, retryBaseMs: 70, retryMaxMs: 500, intervalMs: 10_000 });
+  await c.advance(10);
+  assertEqual(calls, 1);
+  assertEqual(signalSeen.aborted, false);
+  await c.advance(49);
+  assertEqual(calls, 1);
+  assertEqual(c.delays(), [50], '检查中只应有超时定时器');
+  await c.advance(1);
+  assert(signalSeen.aborted, '超时必须通过取消信号通知宿主');
+  assertEqual(calls, 1);
+  assertEqual(c.delays(), [70], '超时后按失败退避重试');
+  assert(logs.some((line) => line.level === 'warn' && line.text.includes('TimeoutError')));
+  await c.advance(70);
+  assertEqual(calls, 2);
+  stop();
+  await c.flush();
+  assertEqual(c.delays(), [], '停止后应清理超时定时器并中止在途检查');
+  await c.advance(100);
+  assertEqual(calls, 2);
+  assertEqual(logs.filter((line) => line.level === 'warn').length, 1, '释放时中断在途检查不应产生告警');
+});
+await check('自动更新：宿主没有更新接口时静默停手，不报错也不轮询', async () => {
+  for (const manager of [undefined, null, {}]) {
+    const c = makeAutoClock();
+    const { stop, logs } = startAuto(c, manager, { initialDelayMs: 30 });
+    await c.advance(30);
+    assertEqual(c.delays(), []);
+    assert(logs.some((line) => line.level === 'info' && line.text.includes('不提供插件更新接口')));
+    stop();
+  }
+});
+await check('自动更新：多个实例共享在途状态，不重复查询或重复安装', async () => {
+  const c = makeAutoClock();
+  let listCalls = 0;
+  let release;
+  const manager = {
+    listVersions: () => {
+      listCalls += 1;
+      return new Promise((resolve) => { release = resolve; });
+    },
+    updateBundle: async () => ({}),
+  };
+  const a = startAuto(c, manager, { initialDelayMs: 10, intervalMs: 5000 });
+  const b = startAuto(c, manager, { initialDelayMs: 20, intervalMs: 7000 });
+  await c.advance(10);
+  assertEqual(listCalls, 1);
+  await c.advance(10);
+  assertEqual(listCalls, 1, '第二个实例在已有检查时必须等待下一轮');
+  assert(c.delays().includes(7000), '被让路的实例应安排下一轮');
+  release({ status: 'listed', installed: '1.4.0', versions: [versionEntry('1.4.0')] });
+  await c.flush();
+  assertEqual(c.delays(), [5000, 7000]);
+  a.stop();
+  b.stop();
+  assertEqual(c.delays(), []);
+});
+await check('自动更新：卸载时中止在途安装，不再安排后续检查', async () => {
+  const c = makeAutoClock();
+  let listCalls = 0;
+  let updateCalls = 0;
+  let releaseUpdate;
+  const manager = {
+    listVersions: async () => {
+      listCalls += 1;
+      return { status: 'listed', installed: '1.3.1', versions: [versionEntry('1.4.0')] };
+    },
+    updateBundle: () => {
+      updateCalls += 1;
+      return new Promise((resolve) => { releaseUpdate = resolve; });
+    },
+  };
+  const { stop, logs } = startAuto(c, manager, { initialDelayMs: 10, intervalMs: 1000, retryBaseMs: 100 });
+  await c.advance(10);
+  assertEqual([listCalls, updateCalls], [1, 1]);
+  stop();
+  releaseUpdate({ to: '1.4.0', step: 'update', result: { application: 'applied' } });
+  await c.flush();
+  assertEqual(c.delays(), []);
+  assert(!logs.some((line) => line.text.includes('已自动更新')), '卸载后的旧实例不得继续报告结果');
+  await c.advance(100_000);
+  assertEqual([listCalls, updateCalls], [1, 1]);
+});
+await check('自动更新：apply 默认接入后台更新，显式关闭后不接入', () => {
+  const runApply = (overrides) => {
+    const disposers = [];
+    const fakeCtx = {
+      logger: { info() {}, warn() {}, error() {} },
+      tools: { get: () => undefined, register: () => () => {}, guard: () => () => {} },
+      systemPrompt: { section: () => () => {} },
+      on: () => () => {},
+      effect: (fn) => { disposers.push(fn); return () => {}; },
+      get: () => undefined,
+    };
+    entry.apply(fakeCtx, entry.Config({ enabled: false, ...overrides }));
+    return disposers;
+  };
+  const enabledDisposers = runApply({});
+  assertEqual(enabledDisposers.length, 1, '默认开启时 apply 必须注册自动更新清理器');
+  const stop = enabledDisposers[0]();
+  assert(typeof stop === 'function', '清理回调应返回幂等的停止函数');
+  stop();
+  const offDisposers = runApply({ autoUpdate: false });
+  assertEqual(offDisposers.length, 1, '关闭状态下仍保留可实时感知重新开启的调度器');
+  const stopOff = offDisposers[0]();
+  assert(typeof stopOff === 'function');
+  stopOff();
+});
+await check('自动更新：设置页关闭后实时跳过检查，重新开启后无需重启即恢复', async () => {
+  const c = makeAutoClock();
+  let listCalls = 0;
+  let updateCalls = 0;
+  let allowed = false;
+  const manager = {
+    listVersions: async () => {
+      listCalls += 1;
+      return { status: 'listed', installed: '1.3.1', versions: [versionEntry('1.4.0')] };
+    },
+    updateBundle: async () => {
+      updateCalls += 1;
+      return { to: '1.4.0', step: 'update', result: { application: 'applied' } };
+    },
+  };
+  const { stop, logs } = startAuto(c, manager, { enabled: () => allowed, initialDelayMs: 100, intervalMs: 1000 });
+  await c.advance(100);
+  assertEqual(listCalls, 0, '关闭时不得访问 registry');
+  assertEqual(c.delays(), [1000], '关闭时保持常规间隔等待重新开启');
+  assertEqual(logs.length, 0, '关闭时不得输出检查日志');
+  allowed = true;
+  await c.advance(1000);
+  assertEqual([listCalls, updateCalls], [1, 1], '重新开启后下一轮即检查并更新');
+  stop();
+});
+await check('自动更新：关闭状态在查询完成前生效时不会安装', async () => {
+  const c = makeAutoClock();
+  let allowed = true;
+  let updateCalls = 0;
+  let release;
+  const manager = {
+    listVersions: () => new Promise((resolve) => { release = resolve; }),
+    updateBundle: async () => { updateCalls += 1; return { to: '1.4.0', step: 'update', result: { application: 'applied' } }; },
+  };
+  const { stop } = startAuto(c, manager, { enabled: () => allowed, initialDelayMs: 10, intervalMs: 1000 });
+  await c.advance(10);
+  allowed = false;
+  release({ status: 'listed', installed: '1.3.1', versions: [versionEntry('1.4.0')] });
+  await c.flush();
+  assertEqual(updateCalls, 0, '查询返回前已关闭时不得继续安装');
+  assertEqual(c.delays(), [1000]);
+  stop();
+});
+
+// ── 16. 设置页自动更新开关与首次安装点星弹窗 ───────────────────────────────────
+const vnodeText = (node) => {
+  if (node === null || node === undefined || typeof node === 'boolean') return '';
+  if (typeof node === 'string' || typeof node === 'number') return String(node);
+  if (Array.isArray(node)) return node.map(vnodeText).join('');
+  return (node.children ?? []).map(vnodeText).join('');
+};
+const findVnodes = (node, predicate, found = []) => {
+  if (node === null || node === undefined || typeof node !== 'object') return found;
+  if (Array.isArray(node)) {
+    for (const child of node) findVnodes(child, predicate, found);
+    return found;
+  }
+  if (predicate(node)) found.push(node);
+  for (const child of node.children ?? []) findVnodes(child, predicate, found);
+  return found;
+};
+await check('设置页：自动更新开关默认勾选，取消勾选回传 false，且字段已接入编辑器', () => {
+  const changes = [];
+  const translate = (key) => `T:${key}`;
+  const onTree = clientInternals.UpdateFields({ value: undefined, change: (key, value) => changes.push([key, value]), translate });
+  assertEqual(onTree.type, 'section');
+  assertEqual(onTree.props['data-submodel-section'], 'autoUpdate');
+  const onInput = findVnodes(onTree, (node) => node.type === 'input')[0];
+  assertEqual(onInput.props.type, 'checkbox');
+  assertEqual(onInput.props['data-submodel-field'], 'autoUpdate');
+  assertEqual(onInput.props.checked, true, '未设置过时自动更新默认开启');
+  assert(vnodeText(onTree).includes('T:autoUpdateToggle') && vnodeText(onTree).includes('T:autoUpdateHelp'));
+  onInput.props.onChange({ target: { checked: false } });
+  assertEqual(changes, [['autoUpdate', false]]);
+  const offTree = clientInternals.UpdateFields({ value: false, change: () => {}, translate });
+  assertEqual(findVnodes(offTree, (node) => node.type === 'input')[0].props.checked, false, '关闭后必须显示未勾选');
+  assert(/fields = \[[^\]]*'autoUpdate'/.test(clientInternals.source), 'autoUpdate 必须纳入保存/冲突检测字段');
+  assert(clientInternals.source.includes('element(UpdateFields, { value: settings.autoUpdate, change: edit, translate })'),
+    '自动更新开关必须渲染在设置页里');
+});
+await check('点星弹窗：中英文文案齐备且新键已接通', () => {
+  for (const key of ['autoUpdate', 'autoUpdateToggle', 'autoUpdateHelp', 'starTitle', 'starBody', 'starAction', 'starLater']) {
+    assert(clientInternals.dictionaries.en[key]?.trim(), `英文缺少 ${key}`);
+    assert(clientInternals.dictionaries.zh[key]?.trim(), `中文缺少 ${key}`);
+  }
+  assertEqual(clientInternals.STAR_URL, 'https://github.com/angel291592/dsh-submodel');
+});
+await check('点星弹窗：文案回退支持宿主翻译与浏览器语言，不显示键名', () => {
+  const star = clientInternals;
+  assertEqual(star.starText((key) => `T:${key}`, 'starTitle'), 'T:starTitle');
+  const previousDocument = globalThis.document;
+  try {
+    globalThis.document = { documentElement: { lang: 'en-US' } };
+    assertEqual(star.starText((key) => key, 'starTitle'), star.dictionaries.en.starTitle, '宿主未提供新键时回退英文');
+    assertEqual(star.starText(() => '', 'starAction'), star.dictionaries.en.starAction);
+    assertEqual(star.starText(undefined, 'starAction'), star.dictionaries.en.starAction);
+    globalThis.document = { documentElement: { lang: 'zh-CN' } };
+    assertEqual(star.starText((key) => key, 'starTitle'), star.dictionaries.zh.starTitle, '中文浏览器回退中文');
+    assertEqual(star.starText(() => { throw new Error('missing'); }, 'starLater'), star.dictionaries.zh.starLater);
+    globalThis.document = { documentElement: { lang: 'zh-TW' } };
+    assertEqual(star.starText((key) => key, 'starTitle'), star.dictionaries.zh.starTitle, '繁体中文也应回退中文');
+    globalThis.document = { documentElement: { lang: 'fr-FR' } };
+    assertEqual(star.starText((key) => key, 'starTitle'), star.dictionaries.en.starTitle, '其他语言回退英文');
+  } finally {
+    if (previousDocument === undefined) delete globalThis.document;
+    else globalThis.document = previousDocument;
+  }
+});
+await check('点星弹窗：安装启用后请求展示，按钮/遮罩/Escape 关闭，每个浏览器只弹一次', () => {
+  const star = clientInternals;
+  star.storage.clear();
+  star.opened.length = 0;
+  assertEqual(star.starSeen(), false);
+  assertEqual(star.requestStar(), true);
+  assertEqual(star.storage.get(star.STAR_PENDING_KEY), '1', '尚无宿主时应留下待展示标记');
+  const host = star.createHookInstance(star.StarHost, { t: (key) => `T:${key}` });
+  assertEqual(host.render(), null);
+  host.runEffects();
+  assertEqual(host.instance.states[0], true, '待展示标记应让宿主在挂载后打开弹窗');
+  assertEqual(star.storage.has(star.STAR_PENDING_KEY), false, '打开后应消费待展示标记');
+  const tree = host.render();
+  assertEqual(tree.type, 'div');
+  assertEqual(tree.props.className, 'submodel-star-root');
+  const styleNode = findVnodes(tree, (node) => node.type === 'style')[0];
+  assert(styleNode && vnodeText(styleNode).includes('.submodel-star-scrim') && vnodeText(styleNode).includes('position:fixed'),
+    '弹窗必须用固定遮罩覆盖整个窗口');
+  const dialogElement = findVnodes(tree, (node) => node.type === star.StarDialog)[0];
+  assert(dialogElement, '宿主打开后必须渲染点星对话框');
+  const dialogProps = dialogElement.props;
+  assert(typeof dialogProps.onClose === 'function');
+  // 独立验证取消、遮罩与 Escape：不污染宿主状态。
+  const stubCalls = [];
+  const stub = star.createHookInstance(star.StarDialog, { t: (key) => `T:${key}`, onClose: () => stubCalls.push('close') });
+  const stubTree = stub.render();
+  assertEqual(stubTree.props.className, 'submodel-star-scrim');
+  const card = findVnodes(stubTree, (node) => node.props?.role === 'dialog')[0];
+  assert(card && card.props['aria-modal'] === 'true' && card.props['aria-labelledby'] && card.props['aria-describedby']);
+  const stubButtons = findVnodes(stubTree, (node) => node.type === 'button');
+  assertEqual(stubButtons.length, 2);
+  const [laterButton, actionButton] = stubButtons;
+  assertEqual(vnodeText(laterButton), 'T:starLater');
+  assertEqual(vnodeText(actionButton), 'T:starAction');
+  stub.runEffects();
+  laterButton.props.onClick();
+  assertEqual(stubCalls.length, 1, '点「以后再说」应关闭');
+  stubTree.props.onMouseDown({ target: stubTree, currentTarget: stubTree });
+  assertEqual(stubCalls.length, 2, '点遮罩应关闭');
+  stubTree.props.onMouseDown({ target: card, currentTarget: stubTree });
+  assertEqual(stubCalls.length, 2, '点卡片内部不应关闭');
+  star.fakeWindow.dispatchEvent({ type: 'keydown', key: 'Enter' });
+  assertEqual(stubCalls.length, 2);
+  star.fakeWindow.dispatchEvent({ type: 'keydown', key: 'Escape' });
+  assertEqual(stubCalls.length, 3, '按 Escape 应关闭');
+  assertEqual(star.opened.length, 0, '取消或 Escape 不应打开网页');
+  actionButton.props.onClick();
+  assertEqual(stubCalls.length, 4, '点主按钮后应关闭');
+  assertEqual(star.opened, [[star.STAR_URL, '_blank', 'noopener,noreferrer']], '点星应在新标签打开仓库且不交出控制权');
+  stub.unmount();
+  assertEqual(star.windowListeners.get('keydown')?.size ?? 0, 0, '卸载后必须移除键盘监听');
+  // 真实宿主关闭：点星后记住已读，不再自动弹出。
+  const dialog = star.createHookInstance(star.StarDialog, dialogProps);
+  const dialogTree = dialog.render();
+  dialog.runEffects();
+  const realAction = findVnodes(dialogTree, (node) => node.type === 'button')[1];
+  realAction.props.onClick();
+  assertEqual(star.opened.length, 2);
+  assertEqual(host.instance.states[0], false, '关闭后宿主状态应为关闭');
+  assertEqual(star.starSeen(), true);
+  assertEqual(star.storage.get(star.STAR_STORAGE_KEY), '1', '已展示标记应持久化到浏览器');
+  assertEqual(star.storage.has(star.STAR_PENDING_KEY), false);
+  assertEqual(host.render(), null);
+  dialog.unmount();
+  host.unmount();
+  const hostAgain = star.createHookInstance(star.StarHost, { t: (key) => key });
+  assertEqual(hostAgain.render(), null);
+  hostAgain.runEffects();
+  assertEqual(hostAgain.instance.states[0], false, '已关闭过的浏览器再次挂载不得重弹');
+  assertEqual(star.requestStar(), false, '已关闭后新激活也不得再次请求');
+  assertEqual(star.storage.has(star.STAR_PENDING_KEY), false);
+  hostAgain.unmount();
+  assert(star.source.includes("ctx.slots.inject('shell.overlay'"), '点星宿主必须注册到全局浮层');
+  assert(star.source.includes("ctx.slots.inject('plugins.bundle.activation'"), '点星请求必须挂到启用后的激活位');
+  assert(star.source.includes("key: 'dsh-submodel'"), '激活位必须按本插件包名匹配');
+});
+await check('点星弹窗：宿主已挂载时激活事件立即展示，并有 1.2 秒兜底定时器且可清理', () => {
+  const fresh = loadClientInternals();
+  const realSetTimeout = globalThis.setTimeout;
+  const realClearTimeout = globalThis.clearTimeout;
+  const scheduled = [];
+  try {
+    globalThis.setTimeout = (fn, ms) => {
+      const handle = { id: scheduled.length + 1, fn, ms, cleared: false };
+      scheduled.push(handle);
+      return handle;
+    };
+    globalThis.clearTimeout = (handle) => { if (handle && typeof handle === 'object') handle.cleared = true; };
+    const host = fresh.createHookInstance(fresh.StarHost, { t: (key) => key });
+    host.render();
+    host.runEffects();
+    assertEqual(scheduled.length, 1);
+    assertEqual(scheduled[0].ms, 1200, '新装用户无待展示标记时应短暂延迟后弹出');
+    assertEqual(fresh.windowListeners.get(fresh.STAR_EVENT)?.size ?? 0, 1);
+    assertEqual(host.instance.states[0], false);
+    assertEqual(fresh.requestStar(), true);
+    assertEqual(host.instance.states[0], true, '激活事件应让已挂载宿主立即展示');
+    assert(scheduled[0].cleared, '事件展示后应取消兜底定时器');
+    assertEqual(fresh.storage.has(fresh.STAR_PENDING_KEY), false);
+    host.unmount();
+    assertEqual(fresh.windowListeners.get(fresh.STAR_EVENT)?.size ?? 0, 0, '卸载必须移除激活事件监听');
+  } finally {
+    globalThis.setTimeout = realSetTimeout;
+    globalThis.clearTimeout = realClearTimeout;
+  }
 });
 
 // ── 输出 ─────────────────────────────────────────────────────────────────────
