@@ -4422,11 +4422,9 @@ await check('点星弹窗：宿主已挂载时激活事件立即展示，并有 
 });
 
 // ── 15. 新模型提醒与设置页介绍：升级落后提示、事件触发、不重复打扰与安全跳转 ─────────────
-await check('新模型提醒：名称、介绍钩子与降级链文案已进入词典、详情页与项目主页', () => {
-  const { dictionaries } = clientInternals;
-  assertEqual(dictionaries.zh.title, 'submodel自动选模型派活', '中文插件名应更新');
-  assertEqual(dictionaries.en.title, 'Submodel auto-routing', '英文插件名应更新');
-  for (const key of ['intro', 'newModelTitle', 'newModelBody', 'newModelList', 'newModelMore', 'newModelGo', 'newModelLater']) {
+await check('插件介绍：顶部中英简介合并主模型选模说明，设置页不再自绘第二段', () => {
+  const { dictionaries, source } = clientInternals;
+  for (const key of ['newModelTitle', 'newModelBody', 'newModelList', 'newModelMore', 'newModelGo', 'newModelLater']) {
     assert(dictionaries.zh[key]?.trim(), `中文缺少 ${key}`);
     assert(dictionaries.en[key]?.trim(), `英文缺少 ${key}`);
   }
@@ -4434,15 +4432,29 @@ await check('新模型提醒：名称、介绍钩子与降级链文案已进入�
   assertEqual(dictionaries.zh.newModelBody, '是否需要在自动派活设置里更新性价比和专家模型？');
   assertEqual(dictionaries.zh.newModelGo, '去设置');
   assertEqual(dictionaries.zh.newModelLater, '暂不需要');
-  for (const text of [dictionaries.zh.intro, dictionaries.en.intro]) {
+  const read = (name) => readFileSync(resolvePath(libDir, '..', name), 'utf8');
+  const zhMeta = JSON.parse(read('locale/zh.json')).meta;
+  const enMeta = JSON.parse(read('locale/en.json')).meta;
+  assertEqual(zhMeta.title, 'submodel自动选模型派活', '中文插件名应更新');
+  assertEqual(enMeta.title, 'Submodel auto-routing', '英文插件名应更新');
+  for (const text of [zhMeta.description, enMeta.description]) {
     assert(text.includes('70%'), '介绍开头应有 70% 降本钩子');
     assert(/DeepSeek/.test(text) && /Claude/.test(text) && /GPT/.test(text), '介绍应举 DeepSeek/Claude/GPT 分工例子');
   }
-  assert(/降级链/.test(dictionaries.zh.intro) && /重试用尽/.test(dictionaries.zh.intro) && /长程任务不中断/.test(dictionaries.zh.intro),
+  assert(/降级链/.test(zhMeta.description) && /重试用尽/.test(zhMeta.description) && /长程任务不中断/.test(zhMeta.description),
     '中文介绍应说明降级链与长程任务不中断');
-  assert(/fallback chain/i.test(dictionaries.en.intro) && /retries run out/i.test(dictionaries.en.intro)
-    && /long tasks keep going/i.test(dictionaries.en.intro), '英文介绍应说明降级链与长程任务不中断');
-  const read = (name) => readFileSync(resolvePath(libDir, '..', name), 'utf8');
+  assert(/fallback chain/i.test(enMeta.description) && /exhausts its retries/i.test(enMeta.description)
+    && /long tasks keep going/i.test(enMeta.description), '英文介绍应说明降级链与长程任务不中断');
+  assert(zhMeta.description.includes('主模型会按你设置的分组、顺序和用途备注挑人'),
+    '顶部中文介绍应合并主模型按分组、顺序与备注挑人的说明');
+  assert(enMeta.description.includes('the main model picks from your grouped models in order and reads your notes'),
+    '顶部英文介绍应合并主模型按分组、顺序与备注挑人的说明');
+  assert(!('intro' in dictionaries.zh) && !('intro' in dictionaries.en)
+    && !('title' in dictionaries.zh) && !('title' in dictionaries.en), '设置页词典不得保留独立标题与介绍');
+  assert(!source.includes("className: 'submodel-header'") && !source.includes("className: 'submodel-intro'")
+    && !source.includes("translate('intro')") && !source.includes("translate('title')")
+    && !source.includes('.submodel-header') && !source.includes('.submodel-intro'),
+    '设置页不得在宿主顶部简介下重复绘制标题与介绍');
   assert(read('README.md').includes('降级链') && read('README.en.md').includes('fallback chain'), '项目主页应包含降级链宣传点');
   assert(read('docs/plugin-detail.md').includes('submodel自动选模型派活') && read('docs/plugin-detail.md').includes('降级链'),
     '插件详情页应同步新名称与降级链好处');
@@ -4724,11 +4736,13 @@ await check('设置页模型参考：20 款模型与 9 类任务齐全，顺序�
     }
     assert(typeof model.name === 'string' && model.name.length > 0, `${model.id} 需要展示名称`);
   }
-  assert(clientInternals.dictionaries.zh.intro.includes('根据网络测评及作者安九的工程经验')
-    && clientInternals.dictionaries.zh.intro.includes('仅供参考，您个人的体验才是唯一标准'),
+  const zhTop = JSON.parse(readFileSync(resolvePath(libDir, '..', 'locale/zh.json'), 'utf8')).meta.description;
+  const enTop = JSON.parse(readFileSync(resolvePath(libDir, '..', 'locale/en.json'), 'utf8')).meta.description;
+  assert(zhTop.includes('根据网络测评及作者安九的工程经验')
+    && zhTop.includes('仅供参考，您个人的体验才是唯一标准'),
   '中文介绍应包含参考页来源与仅供参考说明');
-  assert(clientInternals.dictionaries.en.intro.includes('author Anjiu')
-    && clientInternals.dictionaries.en.intro.includes('your own experience is the final judge'),
+  assert(enTop.includes('author Anjiu')
+    && enTop.includes('your own experience is the final judge'),
   '英文介绍应包含参考页来源与仅供参考说明');
 });
 await check('设置页模型参考：中文渲染含推荐性价比标记，顺序与 20 款目录正确', () => {

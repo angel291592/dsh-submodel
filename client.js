@@ -5,8 +5,7 @@ window.__ModuleLoader__.load({
     const namespace = 'submodel.settings';
     const dictionaries = {
       en: {
-        title: 'Submodel auto-routing', loading: 'Loading settings…', unavailable: 'Settings are unavailable in this profile.',
-        intro: 'Let the main model assign work to different submodels suited to each job and help cut costly-model usage by 70% or more. For example, set DeepSeek as a cost-effective model for everyday execution and Claude or GPT as experts for planning and review (each model can carry its own use note), aiming for quality close to Claude at a cost close to DeepSeek. You can also configure a fallback chain so tasks move to the next backup model after retries run out and help long tasks keep going. Based on public evaluations and the engineering experience of author Anjiu, the project recommends suitable models for different tasks at the bottom of this page for reference only — your own experience is the final judge. The main model picks from these groups in order and reads your notes. Saved changes apply to new conversations.',
+        loading: 'Loading settings…', unavailable: 'Settings are unavailable in this profile.',
         overview: 'At a glance', routine: 'Everyday tasks', hard: 'Difficult problems', notChosen: 'Not chosen yet', optionalNone: 'None (optional)',
         backups: '{count} more after it',
         needExecutor: 'Add a cost-effective model first. Without one, the main model cannot hand off everyday tasks.',
@@ -70,8 +69,7 @@ window.__ModuleLoader__.load({
         newModelGo: 'Update settings', newModelLater: 'Not now',
       },
       zh: {
-        title: 'submodel自动选模型派活', loading: '正在加载设置', unavailable: '当前配置环境没有可用的设置页。',
-        intro: '让模型安排不同的子模型干活，发挥各种模型的特长，帮助降低 70% 以上的高价模型损耗。比如把 DeepSeek 设为性价比模型负责日常执行，把 Claude 或 GPT 设为专家负责规划与审核（可为每个模型设置用途），让项目质量接近 Claude，成本接近 DeepSeek。还可配置降级链：模型重试用尽后遇到符合条件的失败，会自动切换同组备用模型，帮助长程任务不中断。本项目将根据网络测评及作者安九的工程经验，在设置页面底部推荐各种任务的适合模型，仅供参考，您个人的体验才是唯一标准。主模型会按这里的分组、顺序和用途备注挑人，保存后对新会话生效。',
+        loading: '正在加载设置', unavailable: '当前配置环境没有可用的设置页。',
         overview: '派活一览', routine: '日常任务', hard: '棘手问题', notChosen: '还没选择', optionalNone: '未设置（可选）',
         backups: '后面还有 {count} 个',
         needExecutor: '先添加一个性价比模型。没有它，主模型无法把日常任务派出去。',
@@ -142,9 +140,6 @@ window.__ModuleLoader__.load({
       .submodel-settings :is(ol,ul) {padding:0;list-style:none}
       .submodel-settings fieldset {margin:0;padding:0;border:0;min-width:0}
       .submodel-settings legend {padding:0;margin-bottom:8px;font-size:13px;line-height:20px;font-weight:500;color:var(--dsw-alias-label-secondary)}
-      .submodel-header {display:grid;gap:4px}
-      .submodel-header h3 {font-size:16px;line-height:24px;font-weight:600}
-      .submodel-intro {max-width:72ch;color:var(--dsw-alias-label-secondary);line-height:22px;text-wrap:pretty}
       .submodel-muted {color:var(--dsw-alias-label-secondary);font-size:13px;line-height:20px;text-wrap:pretty}
       .submodel-models {display:grid;gap:28px}
       .submodel-settings [data-tone] {--submodel-tone:var(--dsw-alias-label-tertiary)}
@@ -575,7 +570,7 @@ window.__ModuleLoader__.load({
       ],
     };
     function referenceLang(t) {
-      return /[\u3400-\u9fff]/.test(typeof t === 'function' ? t('title') : '') ? 0 : 1;
+      return /[\u3400-\u9fff]/.test(typeof t === 'function' ? t('loading') : '') ? 0 : 1;
     }
     function referenceText(value, lang) {
       return Array.isArray(value) ? value[lang] : value;
@@ -1476,9 +1471,6 @@ window.__ModuleLoader__.load({
           'data-tone': statusTones[banner] ?? 'warning' },
           element('p', null, translate(banner)), banner === staleKind ? staleAction : recovery) : null;
         return element('section', { className: 'submodel-settings', 'data-submodel-settings': '' }, element('style', null, style),
-          element('header', { className: 'submodel-header' },
-            element('h3', null, translate('title')),
-            element('p', { className: 'submodel-intro' }, translate('intro'))),
           ready ? element('form', { onSubmit: save, noValidate: true, 'aria-busy': saving },
             bannerLine,
             element('fieldset', { disabled: !canEdit || saving, className: 'submodel-models', 'data-locked': canEdit ? undefined : '' },
@@ -1567,7 +1559,7 @@ window.__ModuleLoader__.load({
           if (view !== 'page') return null;
           return Settings ? element(Settings, { t: translate }) : element('section', {
             className: 'submodel-settings', 'data-submodel-settings': '',
-          }, element('h3', null, translate('title')), element('p', { role: 'status' }, translate('unavailable')));
+          }, element('p', { role: 'status' }, translate('unavailable')));
         }
         function ModelNoticeSlot({ t }) {
           const Notice = useSyncExternalStore(subscribeNotice, readNotice);

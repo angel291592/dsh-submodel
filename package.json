@@ -1,6 +1,6 @@
 {
   "name": "dsh-submodel",
-  "version": "1.4.0",
+  "version": "1.4.1",
   "description": "Let models delegate to specialized submodels, cut costly-model usage by 70%+, and configure a fallback chain that keeps long tasks running. DSH 多模型派活：让不同子模型按特长分工，降低 70%+ 高价模型损耗；可配置降级链，单一模型失效时自动切换备用模型，让长程任务不中断。",
   "type": "module",
   "main": "lib/index.js",
