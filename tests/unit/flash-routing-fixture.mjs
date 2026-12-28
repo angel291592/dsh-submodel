@@ -1310,7 +1310,7 @@ await check('createDelegateTool: 配置外完整 pair → 拒绝且不调用宿�
     message = error.message;
   }
   assert(message.includes('not in your delegation model list'), `必须点明模型不在派活列表；实际: ${message}`);
-  assert(message.includes('Subagent model settings'), '必须给出真实界面路径');
+  assert(message.includes('Submodel auto-routing'), '必须给出真实界面路径');
   assertEqual(called, 0, '门禁必须在调用宿主之前拒绝');
 });
 await check('createDelegateTool: 配置内完整 pair → 放行（applied=explicit）', async () => {
@@ -3641,7 +3641,8 @@ function loadClientInternals() {
   const instrumented = clientSource.slice(0, returnAt)
     + `return {${eol}      __clientForTest: { directoryOf, watchdogFields, readinessOf, dictionaries, keyOf, modeLabels, statusTones, modelCatalogCall,`
     + ` UpdateFields, StarHost, StarActivation, StarDialog, starText, starSeen, rememberStarSeen, requestStar, takeStarPending, starStyle,`
-    + ` STAR_URL, STAR_EVENT, STAR_STORAGE_KEY, STAR_PENDING_KEY },${eol}      `
+    + ` STAR_URL, STAR_EVENT, STAR_STORAGE_KEY, STAR_PENDING_KEY, makeModelNotice, noticeText, configuredRouteKeys,`
+    + ` loadSeenRoutes, saveSeenRoutes, MODEL_SEEN_KEY, noticeStyle, MODEL_REFERENCE, referenceLang, referenceText, ModelReference },${eol}      `
     + clientSource.slice(returnAt + 'return {'.length);
   const hookRuntime = { current: null };
   const react = {
@@ -3668,7 +3669,10 @@ function loadClientInternals() {
         instance.states[index] = typeof value === 'function' ? value(instance.states[index]) : value;
       }];
     },
-    useSyncExternalStore: () => undefined,
+    useSyncExternalStore: (_subscribe, getSnapshot) => {
+      if (hookRuntime.current) hookRuntime.current.index += 1;
+      return getSnapshot();
+    },
   };
   let testedModule;
   const storage = new Map();
@@ -4415,6 +4419,352 @@ await check('点星弹窗：宿主已挂载时激活事件立即展示，并有 
     globalThis.setTimeout = realSetTimeout;
     globalThis.clearTimeout = realClearTimeout;
   }
+});
+
+// ── 15. 新模型提醒与设置页介绍：升级落后提示、事件触发、不重复打扰与安全跳转 ─────────────
+await check('新模型提醒：名称、介绍钩子与降级链文案已进入词典、详情页与项目主页', () => {
+  const { dictionaries } = clientInternals;
+  assertEqual(dictionaries.zh.title, 'submodel自动选模型派活', '中文插件名应更新');
+  assertEqual(dictionaries.en.title, 'Submodel auto-routing', '英文插件名应更新');
+  for (const key of ['intro', 'newModelTitle', 'newModelBody', 'newModelList', 'newModelMore', 'newModelGo', 'newModelLater']) {
+    assert(dictionaries.zh[key]?.trim(), `中文缺少 ${key}`);
+    assert(dictionaries.en[key]?.trim(), `英文缺少 ${key}`);
+  }
+  assertEqual(dictionaries.zh.newModelTitle, '检测到您新增了模型');
+  assertEqual(dictionaries.zh.newModelBody, '是否需要在自动派活设置里更新性价比和专家模型？');
+  assertEqual(dictionaries.zh.newModelGo, '去设置');
+  assertEqual(dictionaries.zh.newModelLater, '暂不需要');
+  for (const text of [dictionaries.zh.intro, dictionaries.en.intro]) {
+    assert(text.includes('70%'), '介绍开头应有 70% 降本钩子');
+    assert(/DeepSeek/.test(text) && /Claude/.test(text) && /GPT/.test(text), '介绍应举 DeepSeek/Claude/GPT 分工例子');
+  }
+  assert(/降级链/.test(dictionaries.zh.intro) && /重试用尽/.test(dictionaries.zh.intro) && /长程任务不中断/.test(dictionaries.zh.intro),
+    '中文介绍应说明降级链与长程任务不中断');
+  assert(/fallback chain/i.test(dictionaries.en.intro) && /retries run out/i.test(dictionaries.en.intro)
+    && /long tasks keep going/i.test(dictionaries.en.intro), '英文介绍应说明降级链与长程任务不中断');
+  const read = (name) => readFileSync(resolvePath(libDir, '..', name), 'utf8');
+  assert(read('README.md').includes('降级链') && read('README.en.md').includes('fallback chain'), '项目主页应包含降级链宣传点');
+  assert(read('docs/plugin-detail.md').includes('submodel自动选模型派活') && read('docs/plugin-detail.md').includes('降级链'),
+    '插件详情页应同步新名称与降级链好处');
+});
+await check('新模型提醒：路由键计算、已配置组判定与文案回退正确', () => {
+  const fresh = loadClientInternals();
+  fresh.storage.clear();
+  const ready = { status: 'ready', revision: 1, value: { modelGroups: {
+    executors: [{ provider: 'chan-a', model: 'cheap' }],
+    experts: [{ provider: 'chan-b', model: 'strong' }, { provider: 'chan-a', model: 'cheap' }],
+  } } };
+  const configured = fresh.configuredRouteKeys(ready);
+  assert(configured.has(JSON.stringify(['chan-a', 'cheap'])) && configured.has(JSON.stringify(['chan-b', 'strong'])));
+  assertEqual(configured.size, 2, '去重后已配置模型应为两个');
+  assertEqual(fresh.configuredRouteKeys({ status: 'loading' }).size, 0, '设置未就绪时不能误判为已配置');
+  const legacy = fresh.configuredRouteKeys({ status: 'ready', revision: 2, value: {
+    executor: { provider: 'chan-a', model: 'legacy' }, experts: [{ provider: 'chan-b', model: 'old' }],
+  } });
+  assert(legacy.has(JSON.stringify(['chan-a', 'legacy'])) && legacy.has(JSON.stringify(['chan-b', 'old'])), '旧字段也要计入已配置');
+  assertEqual(fresh.loadSeenRoutes(), null, '没有基线时应返回 null');
+  fresh.saveSeenRoutes(new Set([JSON.stringify(['chan-a', 'cheap'])]));
+  assert(fresh.loadSeenRoutes().has(JSON.stringify(['chan-a', 'cheap'])), '已见路由应写入并在读取时恢复');
+  assert(fresh.storage.get(fresh.MODEL_SEEN_KEY).includes('chan-a'), '基线保存在本机浏览器存储');
+  const previousDocument = globalThis.document;
+  try {
+    globalThis.document = { documentElement: { lang: 'zh-CN' } };
+    assertEqual(fresh.noticeText(undefined, 'newModelMore', { names: '甲、乙', count: 3 }), '新增：甲、乙 等 3 个');
+    assertEqual(fresh.noticeText((key) => `T:${key}`, 'newModelTitle'), 'T:newModelTitle');
+    assertEqual(fresh.noticeText(() => '', 'newModelGo'), '去设置', '宿主缺键时回退本地中文');
+    globalThis.document = { documentElement: { lang: 'en-US' } };
+    assertEqual(fresh.noticeText(() => 'newModelGo', 'newModelGo'), 'Update settings', '非中文环境回退英文');
+  } finally {
+    if (previousDocument === undefined) delete globalThis.document;
+    else globalThis.document = previousDocument;
+  }
+});
+const flushNoticeWork = async () => {
+  await Promise.resolve();
+  await Promise.resolve();
+  await new Promise((resolve) => setTimeout(resolve, 0));
+};
+function makeNoticeHost(fresh, { saved, rows, failures = [] }) {
+  let snapshot = saved;
+  let catalogRows = rows.slice();
+  let catalogFailures = failures.slice();
+  const handlers = new Map();
+  const calls = { open: 0, openResult: true };
+  const translate = (key, params) => {
+    let value = fresh.dictionaries.zh[key] ?? key;
+    if (params) for (const [name, item] of Object.entries(params)) value = value.split(`{${name}}`).join(String(item));
+    return value;
+  };
+  const form = { subscribe: () => () => {}, getSnapshot: () => snapshot };
+  const generation = { subscribe: () => () => {}, getSnapshot: () => 1 };
+  const remote = { $on: (name, handler) => {
+    handlers.set(name, handler);
+    return () => { if (handlers.get(name) === handler) handlers.delete(name); };
+  } };
+  const Component = fresh.makeModelNotice({
+    form, generation, getRemote: () => remote,
+    catalogCall: () => Promise.resolve({ ok: true, value: {
+      groups: [{ id: 'prov', name: 'Channel A', models: catalogRows.slice() }],
+      ...(catalogFailures.length > 0 ? { failures: catalogFailures.slice() } : {}),
+    } }),
+    openSettings: () => { calls.open += 1; return calls.openResult; },
+  });
+  const host = fresh.createHookInstance(Component, { t: translate });
+  return {
+    host, handlers, calls, translate,
+    setSaved: (next) => { snapshot = next; },
+    setRows: (next) => { catalogRows = next.slice(); },
+    setFailures: (next) => { catalogFailures = next.slice(); },
+  };
+}
+await check('新模型提醒：首次升级且配置落后时提示，去设置调用插件导航并关闭，基线已写入', async () => {
+  const fresh = loadClientInternals();
+  fresh.storage.clear();
+  const workspace = makeNoticeHost(fresh, {
+    saved: { status: 'ready', revision: 1, value: { modelGroups: {
+      executors: [{ provider: 'prov', model: 'm1' }], experts: [],
+    } } },
+    rows: [{ id: 'm1', name: 'Model One' }, { id: 'm2', name: 'Model Two' }],
+  });
+  assertEqual(workspace.host.render(), null, '首次渲染尚无提示');
+  workspace.host.runEffects();
+  await flushNoticeWork();
+  for (const name of ['llm/models-updated', 'llm/adapters-updated', 'settings/document-updated',
+    'credentials/record-updated', 'credentials/reference-updated', 'auxiliary-model/changed']) {
+    assert(workspace.handlers.has(name), `应监听模型变化事件 ${name}`);
+  }
+  const tree = workspace.host.render();
+  assert(tree && tree.props.className === 'submodel-notice-root', '升级后存在未配置模型时应弹出提示');
+  const words = vnodeText(tree);
+  assert(words.includes('检测到您新增了模型') && words.includes('是否需要在自动派活设置里更新性价比和专家模型？'));
+  assert(words.includes('Model Two · Channel A') && !words.includes('Model One'), '只列未配置模型，不把已配置的当作新增');
+  const noticeStyle = findVnodes(tree, (node) => node.type === 'style')[0];
+  const styleText = vnodeText(noticeStyle);
+  assert(styleText.includes('position:fixed') && styleText.includes('z-index:900') && styleText.includes('pointer-events:auto'),
+    '新模型提示应为右下角非模态浮层');
+  const buttons = findVnodes(tree, (node) => node.type === 'button');
+  assertEqual(buttons.map((node) => vnodeText(node)), ['暂不需要', '去设置']);
+  assertEqual(workspace.calls.open, 0);
+  assert(!fresh.storage.get(fresh.MODEL_SEEN_KEY).includes('m2'),
+    '新模型在用户确认前不应写入已见基线，否则刷新后会漏掉提醒');
+  buttons[1].props.onClick();
+  assertEqual(workspace.calls.open, 1, '点去设置应触发跳转');
+  assertEqual(workspace.host.render(), null, '跳转后提示应关闭');
+  const baseline = JSON.parse(fresh.storage.get(fresh.MODEL_SEEN_KEY));
+  assert(baseline.includes(JSON.stringify(['prov', 'm1'])) && baseline.includes(JSON.stringify(['prov', 'm2'])),
+    '首次基线应包含当前目录路由，避免以后重复打扰');
+  workspace.host.unmount();
+  assertEqual(workspace.handlers.size, 0, '卸载后应移除模型事件监听');
+});
+await check('新模型提醒：有基线后只对新出现的模型提示，同批不重复，暂不需要后不再弹', async () => {
+  const fresh = loadClientInternals();
+  fresh.storage.clear();
+  fresh.storage.set(fresh.MODEL_SEEN_KEY, JSON.stringify([JSON.stringify(['prov', 'm1'])]));
+  const workspace = makeNoticeHost(fresh, {
+    saved: { status: 'ready', revision: 1, value: { modelGroups: {
+      executors: [{ provider: 'prov', model: 'm1' }], experts: [],
+    } } },
+    rows: [{ id: 'm1', name: 'Model One' }],
+  });
+  workspace.host.render();
+  workspace.host.runEffects();
+  await flushNoticeWork();
+  assertEqual(workspace.host.render(), null, '目录没有新模型时不提示');
+  workspace.setRows([{ id: 'm1', name: 'Model One' }, { id: 'm2', name: 'Model Two' }, { id: 'm2', name: 'Model Two' }]);
+  const refreshListener = workspace.handlers.get('llm/adapters-updated');
+  refreshListener();
+  await new Promise((resolve) => setTimeout(resolve, 350));
+  await flushNoticeWork();
+  const tree = workspace.host.render();
+  assert(tree && vnodeText(tree).includes('Model Two · Channel A') && vnodeText(tree).includes('新增：'), '事件触发刷新后提示新增模型');
+  assertEqual(vnodeText(tree).match(/Model Two/g).length, 1, '同目录内重复条目只提示一次');
+  const later = findVnodes(tree, (node) => node.type === 'button')[0];
+  later.props.onClick();
+  assertEqual(workspace.host.render(), null);
+  workspace.setRows([{ id: 'm1', name: 'Model One' }, { id: 'm2', name: 'Model Two' }, { id: 'm3', name: 'Model Three' }]);
+  refreshListener();
+  await new Promise((resolve) => setTimeout(resolve, 350));
+  await flushNoticeWork();
+  const nextTree = workspace.host.render();
+  const nextWords = vnodeText(nextTree);
+  assert(nextTree && nextWords.includes('Model Three') && !nextWords.includes('Model Two'),
+    '暂不需要后只提示后来新增的模型，不重复旧模型');
+  workspace.host.unmount();
+  assert(fresh.source.includes("pluginNavigation") && fresh.source.includes("openBundle('dsh-submodel')"),
+    '去设置优先走宿主插件导航并打开本插件设置页');
+  assert(fresh.source.includes("selectPanel('plugins')"), '旧宿主缺少插件导航时安全回退');
+});
+await check('新模型提醒：全新空配置静默建立基线，不打扰首次设置', async () => {
+  const fresh = loadClientInternals();
+  fresh.storage.clear();
+  const workspace = makeNoticeHost(fresh, {
+    saved: { status: 'ready', revision: 1, value: { modelGroups: { executors: [], experts: [] } } },
+    rows: [{ id: 'm1', name: 'Model One' }, { id: 'm2', name: 'Model Two' }],
+  });
+  workspace.host.render();
+  workspace.host.runEffects();
+  await flushNoticeWork();
+  assertEqual(workspace.host.render(), null, '全新空配置首次启动不应提示新增模型');
+  const baseline = JSON.parse(fresh.storage.get(fresh.MODEL_SEEN_KEY));
+  assert(baseline.includes(JSON.stringify(['prov', 'm1'])) && baseline.includes(JSON.stringify(['prov', 'm2'])),
+    '空配置首次启动应静默记录当前目录作为基线');
+  workspace.host.unmount();
+});
+await check('新模型提醒：只有已配置模型时不提示，也不写入未确认的新模型', async () => {
+  const fresh = loadClientInternals();
+  fresh.storage.clear();
+  const workspace = makeNoticeHost(fresh, {
+    saved: { status: 'ready', revision: 1, value: { modelGroups: {
+      executors: [{ provider: 'prov', model: 'm1' }], experts: [],
+    } } },
+    rows: [{ id: 'm1', name: 'Model One' }],
+  });
+  workspace.host.render();
+  workspace.host.runEffects();
+  await flushNoticeWork();
+  assertEqual(workspace.host.render(), null, '目录模型已全部配置时不提示');
+  const baseline = JSON.parse(fresh.storage.get(fresh.MODEL_SEEN_KEY));
+  assertEqual(baseline, [JSON.stringify(['prov', 'm1'])]);
+  workspace.host.unmount();
+});
+await check('新模型提醒：用户未确认前刷新仍会提示，点暂不需要后才不再打扰', async () => {
+  const fresh = loadClientInternals();
+  fresh.storage.clear();
+  const saved = { status: 'ready', revision: 1, value: { modelGroups: {
+    executors: [{ provider: 'prov', model: 'm1' }], experts: [],
+  } } };
+  const rows = [{ id: 'm1', name: 'Model One' }, { id: 'm2', name: 'Model Two' }];
+  const first = makeNoticeHost(fresh, { saved, rows });
+  first.host.render();
+  first.host.runEffects();
+  await flushNoticeWork();
+  assert(first.host.render() && vnodeText(first.host.render()).includes('Model Two'), '首次打开应提示未确认的新模型');
+  assert(!fresh.storage.get(fresh.MODEL_SEEN_KEY).includes('m2'), '未点击按钮前不能把新模型记为已确认');
+  first.host.unmount();
+
+  // 模拟页面刷新：新的插件实例，只保留前一个页面写入 localStorage 的内容。
+  const reloaded = loadClientInternals();
+  for (const [key, value] of fresh.storage) reloaded.storage.set(key, value);
+  const second = makeNoticeHost(reloaded, { saved, rows });
+  second.host.render();
+  second.host.runEffects();
+  await flushNoticeWork();
+  const again = second.host.render();
+  assert(again && vnodeText(again).includes('Model Two'), '未确认便刷新时，下次打开仍应提示');
+  findVnodes(again, (node) => node.type === 'button')[0].props.onClick();
+  assertEqual(second.host.render(), null);
+  const acknowledged = JSON.parse(reloaded.storage.get(reloaded.MODEL_SEEN_KEY));
+  assert(acknowledged.includes(JSON.stringify(['prov', 'm2'])), '点暂不需要后才把新模型加入已见基线');
+  second.host.unmount();
+
+  const third = makeNoticeHost(reloaded, { saved, rows });
+  third.host.render();
+  third.host.runEffects();
+  await flushNoticeWork();
+  assertEqual(third.host.render(), null, '确认后再次刷新不再提示同一模型');
+  third.host.unmount();
+});
+await check('新模型提醒：模型目录部分渠道失败时不建立基线也不提示，恢复后空配置仍静默', async () => {
+  const fresh = loadClientInternals();
+  fresh.storage.clear();
+  const workspace = makeNoticeHost(fresh, {
+    saved: { status: 'ready', revision: 1, value: { modelGroups: { executors: [], experts: [] } } },
+    rows: [{ id: 'm1', name: 'Model One' }],
+    failures: ['Channel B'],
+  });
+  workspace.host.render();
+  workspace.host.runEffects();
+  await flushNoticeWork();
+  assertEqual(workspace.host.render(), null, '部分渠道加载失败时不应给用户发新增模型提示');
+  assertEqual(fresh.storage.has(fresh.MODEL_SEEN_KEY), false, '部分目录不能用来初始化已见基线');
+  workspace.setFailures([]);
+  workspace.setRows([{ id: 'm1', name: 'Model One' }, { id: 'm2', name: 'Model Two' }]);
+  workspace.handlers.get('llm/adapters-updated')();
+  await new Promise((resolve) => setTimeout(resolve, 350));
+  await flushNoticeWork();
+  assertEqual(workspace.host.render(), null, '渠道恢复后空配置首次启动仍不应提示旧模型为新增');
+  const baseline = JSON.parse(fresh.storage.get(fresh.MODEL_SEEN_KEY));
+  assert(baseline.includes(JSON.stringify(['prov', 'm1'])) && baseline.includes(JSON.stringify(['prov', 'm2'])),
+    '完整目录返回后才静默记录全部现有模型');
+  workspace.host.unmount();
+});
+
+// ── 17. 设置页底部：模型选型参考（截至 2026-12-28，经用户审核修订）────────────────
+await check('设置页模型参考：20 款模型与 9 类任务齐全，顺序与审核意见一致', () => {
+  const { MODEL_REFERENCE } = clientInternals;
+  assertEqual(MODEL_REFERENCE.models.length, 20, '应列出 20 款主流模型');
+  assertEqual(new Set(MODEL_REFERENCE.models.map((model) => model.id)).size, 20, '模型不能重复');
+  assertEqual(MODEL_REFERENCE.tasks.map((task) => task.id), [
+    'low-cost-agent', 'everyday-coding', 'chinese-writing', 'long-documents', 'translation',
+    'multimodal', 'deep-research', 'hard-debugging', 'math-reasoning',
+  ], '任务按使用频率从高到低排列，低成本批量排第一');
+  const ids = new Set(MODEL_REFERENCE.models.map((model) => model.id));
+  const byTask = new Map(MODEL_REFERENCE.tasks.map((task) => [task.id, task]));
+  assertEqual(byTask.get('everyday-coding').models.slice(0, 2),
+    ['deepseek-v4-1-flash-1214', 'claude-sonnet-5-6'], '日常编码由 DeepSeek 性价比模型打头，Sonnet 随后');
+  assert(byTask.get('chinese-writing').models.includes('kimi-k3-1-pro'), '中文写作应包含 Kimi K3.1 Pro');
+  assert(!byTask.get('chinese-writing').models.some((id) => id.startsWith('deepseek')), '中文写作不应再推荐 DeepSeek');
+  assert(ids.has('hunyuan-hy4') && ids.has('hunyuan-hy4-flash'), '混元 Hy4 / Hy4 Flash 应替代 DeepSeek V4-Pro 进入 20 款');
+  assert(!MODEL_REFERENCE.models.some((model) => model.id === 'deepseek-v4-pro'
+    || /V4-Pro/i.test(JSON.stringify(model))), '经用户审核，不收录 DeepSeek V4-Pro');
+  const allText = JSON.stringify(MODEL_REFERENCE);
+  assert(!/V4-Pro/i.test(allText), '参考页数据中不得残留 V4-Pro');
+  assert(!/二手/.test(allText) && !/secondary check|secondary\)/.test(allText), '参考页不使用“二手核对”等内部措辞，统一写公开资料来源核验');
+  for (const task of MODEL_REFERENCE.tasks) {
+    assert(task.models.length >= 2, `${task.id} 至少推荐两款模型`);
+    for (const id of task.models) assert(ids.has(id), `${task.id} 引用了不存在的模型 ${id}`);
+    assertEqual(task.title.length, 2, `${task.id} 标题需有中英文`);
+    assertEqual(task.why.length, 2, `${task.id} 推荐理由需有中英文`);
+    assertEqual(task.caution.length, 2, `${task.id} 使用提醒需有中英文`);
+  }
+  for (const model of MODEL_REFERENCE.models) {
+    for (const field of ['vendor', 'tier', 'bestFor', 'price', 'context', 'caution']) {
+      assertEqual(Array.isArray(model[field]) ? model[field].length : 0, 2,
+        `${model.id} 的 ${field} 必须有中英文`);
+    }
+    assert(typeof model.name === 'string' && model.name.length > 0, `${model.id} 需要展示名称`);
+  }
+  assert(clientInternals.dictionaries.zh.intro.includes('根据网络测评及作者安九的工程经验')
+    && clientInternals.dictionaries.zh.intro.includes('仅供参考，您个人的体验才是唯一标准'),
+  '中文介绍应包含参考页来源与仅供参考说明');
+  assert(clientInternals.dictionaries.en.intro.includes('author Anjiu')
+    && clientInternals.dictionaries.en.intro.includes('your own experience is the final judge'),
+  '英文介绍应包含参考页来源与仅供参考说明');
+});
+await check('设置页模型参考：中文渲染含推荐性价比标记，顺序与 20 款目录正确', () => {
+  const { ModelReference, dictionaries } = clientInternals;
+  const t = (key) => dictionaries.zh[key] ?? key;
+  const tree = ModelReference({ t });
+  assertEqual(tree.type, 'section');
+  const words = vnodeText(tree);
+  assert(words.includes('模型选型参考') && words.includes('各种任务，适合哪些模型'), '应渲染参考页标题');
+  assert(words.includes('安九') && words.includes('仅供参考'), '应说明来源与仅供参考');
+  const taskNodes = findVnodes(tree, (node) => node.props?.['data-reference-task']);
+  assertEqual(taskNodes.length, 9, '应渲染 9 张任务参考卡');
+  assertEqual(taskNodes[0].props['data-reference-task'], 'low-cost-agent', '第一张卡应为低成本批量');
+  const daily = taskNodes.find((node) => node.props['data-reference-task'] === 'everyday-coding');
+  const dailyWords = vnodeText(daily);
+  assert(dailyWords.includes('DeepSeek-V4.1-Flash-1214（☆推荐性价比模型）'), 'DeepSeek 日常编码应带 ☆ 推荐性价比模型');
+  assert(dailyWords.indexOf('DeepSeek-V4.1-Flash-1214') < dailyWords.indexOf('Claude Sonnet 5.6'),
+    'DeepSeek 应排在 Sonnet 之前');
+  const chinese = taskNodes.find((node) => node.props['data-reference-task'] === 'chinese-writing');
+  assert(vnodeText(chinese).includes('Kimi K3.1 Pro') && vnodeText(chinese).includes('Qwen4-Max'), '中文写作推荐 Kimi 与 Qwen');
+  assert(!words.includes('V4-Pro'), '页面不应出现 V4-Pro');
+  const modelNodes = findVnodes(tree, (node) => node.props?.['data-reference-model']);
+  assertEqual(modelNodes.length, 20, '应渲染 20 张模型卡');
+  assertEqual(modelNodes[0].props['data-reference-model'], 'deepseek-v4-1-flash-1214', '模型目录也把高频高性价比放前面');
+  const catalog = findVnodes(tree, (node) => node.type === 'details' && node.props?.className === 'submodel-ref-catalog')[0];
+  assert(catalog && catalog.props.open !== true, '模型目录默认折叠，避免设置页过长，点击摘要再展开');
+  assert(clientInternals.source.includes('element(ModelReference, { t: translate })'), '参考页必须挂入设置页底部');
+  assert(clientInternals.source.includes('.submodel-ref-catalog summary:focus-visible'), '折叠目录应有键盘焦点样式');
+});
+await check('设置页模型参考：英文渲染使用英文数据与标记', () => {
+  const { ModelReference, dictionaries } = clientInternals;
+  const tree = ModelReference({ t: (key) => dictionaries.en[key] ?? key });
+  const words = vnodeText(tree);
+  assert(words.includes('Which model fits which task') && words.includes('(☆ best value pick)'), '英文参考页应渲染英文标题与标记');
+  assert(words.includes('Kimi K3.1 Pro') && words.includes('Hunyuan Hy4'), '英文目录应列出 Kimi 与混元');
+  assertEqual(findVnodes(tree, (node) => node.props?.['data-reference-model']).length, 20);
 });
 
 // ── 输出 ─────────────────────────────────────────────────────────────────────

@@ -1,7 +1,7 @@
 {
   "meta": {
-    "title": "Subagent model settings",
-    "description": "Route DSH subagent tasks by strength and put multiple plans to work. In Plugins → Subagent model settings, order your connected providers and models in the cost-effective or expert group. Add notes like frontend UI, backend logic, or research. Selecting models authorizes them for new conversations after you save. Under Usage reminders, turn on Switch models after failure to try the next entry in the same group on eligible failures such as rate limits. This doesn't switch the main model or track quota balances or resets. A backup provider receives the task and may charge for it.",
+    "title": "Submodel auto-routing",
+    "description": "Let the main model put different submodels to work, play to each model's strengths, and help cut costly-model usage by 70% or more. Use a cost-effective model such as DeepSeek for everyday execution and set Claude or GPT as experts for planning and review (each model can carry its own use note), aiming for quality close to Claude at a cost close to DeepSeek. Configure a fallback chain: after a model exhausts its retries on an eligible failure, the task automatically moves to a backup model in the same group to help long tasks keep going. Based on public evaluations and the engineering experience of author Anjiu, the plugin recommends suitable models for different tasks at the bottom of the settings page for reference only — your own experience is the final judge. Set it up under Plugins → Submodel auto-routing. Selecting models authorizes them for new conversations after you save; it only routes subagent work, and a different provider may charge.",
     "detail": "docs/plugin-detail.md"
   }
 }

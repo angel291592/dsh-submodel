@@ -5,8 +5,8 @@ window.__ModuleLoader__.load({
     const namespace = 'submodel.settings';
     const dictionaries = {
       en: {
-        title: 'Delegation settings', loading: 'Loading settings…', unavailable: 'Settings are unavailable in this profile.',
-        intro: 'When the main model hands work to a subagent, it picks from these groups in order and reads your notes. Saved changes apply to new conversations.',
+        title: 'Submodel auto-routing', loading: 'Loading settings…', unavailable: 'Settings are unavailable in this profile.',
+        intro: 'Let the main model assign work to different submodels suited to each job and help cut costly-model usage by 70% or more. For example, set DeepSeek as a cost-effective model for everyday execution and Claude or GPT as experts for planning and review (each model can carry its own use note), aiming for quality close to Claude at a cost close to DeepSeek. You can also configure a fallback chain so tasks move to the next backup model after retries run out and help long tasks keep going. Based on public evaluations and the engineering experience of author Anjiu, the project recommends suitable models for different tasks at the bottom of this page for reference only — your own experience is the final judge. The main model picks from these groups in order and reads your notes. Saved changes apply to new conversations.',
         overview: 'At a glance', routine: 'Everyday tasks', hard: 'Difficult problems', notChosen: 'Not chosen yet', optionalNone: 'None (optional)',
         backups: '{count} more after it',
         needExecutor: 'Add a cost-effective model first. Without one, the main model cannot hand off everyday tasks.',
@@ -63,10 +63,15 @@ window.__ModuleLoader__.load({
         starTitle: 'We would appreciate your support',
         starBody: 'If this plugin is helpful to you, a star on GitHub supports the creator in continuing to improve it. It only takes a moment.',
         starAction: 'Star on GitHub', starLater: 'Maybe later',
+        newModelTitle: 'New models detected',
+        newModelBody: 'Update your cost-effective and expert models in delegation settings?',
+        newModelList: 'New: {names}',
+        newModelMore: 'New: {names} and {count} more',
+        newModelGo: 'Update settings', newModelLater: 'Not now',
       },
       zh: {
-        title: '派活设置', loading: '正在加载设置', unavailable: '当前配置环境没有可用的设置页。',
-        intro: '主模型把任务交给子代理时，会按这里的分组和顺序挑选模型，并参考你写的用途备注。保存后对新会话生效。',
+        title: 'submodel自动选模型派活', loading: '正在加载设置', unavailable: '当前配置环境没有可用的设置页。',
+        intro: '让模型安排不同的子模型干活，发挥各种模型的特长，帮助降低 70% 以上的高价模型损耗。比如把 DeepSeek 设为性价比模型负责日常执行，把 Claude 或 GPT 设为专家负责规划与审核（可为每个模型设置用途），让项目质量接近 Claude，成本接近 DeepSeek。还可配置降级链：模型重试用尽后遇到符合条件的失败，会自动切换同组备用模型，帮助长程任务不中断。本项目将根据网络测评及作者安九的工程经验，在设置页面底部推荐各种任务的适合模型，仅供参考，您个人的体验才是唯一标准。主模型会按这里的分组、顺序和用途备注挑人，保存后对新会话生效。',
         overview: '派活一览', routine: '日常任务', hard: '棘手问题', notChosen: '还没选择', optionalNone: '未设置（可选）',
         backups: '后面还有 {count} 个',
         needExecutor: '先添加一个性价比模型。没有它，主模型无法把日常任务派出去。',
@@ -123,6 +128,11 @@ window.__ModuleLoader__.load({
         starTitle: '希望得到您的支持',
         starBody: '如果这个插件对您有帮助，欢迎到 GitHub 点个星，以便创作者持续优化。只需一小会儿。',
         starAction: '去 GitHub 点星', starLater: '以后再说',
+        newModelTitle: '检测到您新增了模型',
+        newModelBody: '是否需要在自动派活设置里更新性价比和专家模型？',
+        newModelList: '新增：{names}',
+        newModelMore: '新增：{names} 等 {count} 个',
+        newModelGo: '去设置', newModelLater: '暂不需要',
       },
     };
     const style = `
@@ -233,10 +243,55 @@ window.__ModuleLoader__.load({
       .submodel-banner p {flex:1 1 240px;font-size:13px;line-height:20px}
       .submodel-banner[data-tone=danger] {border-color:var(--dsw-alias-state-error-primary)}
       .submodel-banner[data-tone=danger] p {color:var(--dsw-alias-state-error-primary)}
+      .submodel-reference {display:grid;gap:16px;padding:20px;border:1px solid var(--dsw-alias-border-l1);border-radius:14px;background:var(--dsw-alias-card-fill)}
+      .submodel-reference-head {display:grid;gap:5px}
+      .submodel-reference-eyebrow {font-size:11px;line-height:16px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;color:var(--dsw-alias-state-business-primary)}
+      .submodel-reference-head h4 {font-size:18px;line-height:26px;font-weight:600}
+      .submodel-reference-lead {font-size:14px;line-height:22px;text-wrap:pretty}
+      .submodel-reference-note {font-size:12px;line-height:19px;color:var(--dsw-alias-label-secondary);text-wrap:pretty}
+      .submodel-reference-subhead {display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 10px}
+      .submodel-reference-subhead h5 {font-size:14px;line-height:22px;font-weight:600}
+      .submodel-reference-subhead span {font-size:12px;color:var(--dsw-alias-label-secondary)}
+      .submodel-reference-tasks {display:grid;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));gap:10px}
+      .submodel-ref-task {display:grid;gap:8px;align-content:start;min-width:0;padding:14px;border:1px solid var(--dsw-alias-border-l2);border-radius:10px;background:var(--dsw-alias-bg-module-platform)}
+      .submodel-ref-task:first-child {border-color:var(--dsw-alias-state-business-primary)}
+      .submodel-ref-task-head {display:flex;align-items:baseline;gap:8px}
+      .submodel-ref-rank {flex:none;font-size:11px;line-height:18px;font-weight:600;font-variant-numeric:tabular-nums;color:var(--dsw-alias-state-business-primary)}
+      .submodel-ref-task h5,.submodel-ref-model h5 {font-size:14px;line-height:21px;font-weight:600}
+      .submodel-ref-picks {display:flex;flex-wrap:wrap;gap:5px}
+      .submodel-ref-pick {display:inline-flex;flex-wrap:wrap;align-items:baseline;gap:2px;max-width:100%;padding:3px 8px;border:1px solid var(--dsw-alias-border-l2);border-radius:999px;background:var(--dsw-alias-card-fill);font-size:12px;line-height:18px;font-weight:500;overflow-wrap:anywhere}
+      .submodel-ref-pick:first-child {border-color:var(--dsw-alias-state-business-primary)}
+      .submodel-ref-star {font-weight:500;color:var(--dsw-alias-state-business-primary);white-space:nowrap}
+      .submodel-ref-why,.submodel-ref-caution {font-size:12.5px;line-height:19px;text-wrap:pretty}
+      .submodel-ref-why {color:var(--dsw-alias-label-primary)}
+      .submodel-ref-caution {color:var(--dsw-alias-label-secondary)}
+      .submodel-ref-label {font-weight:600;color:var(--dsw-alias-label-secondary)}
+      .submodel-ref-why .submodel-ref-label {color:var(--dsw-alias-label-primary)}
+      .submodel-ref-catalog {border:1px solid var(--dsw-alias-border-l1);border-radius:10px;background:var(--dsw-alias-bg-module-platform)}
+      .submodel-ref-catalog summary {display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 10px;padding:12px 14px;cursor:pointer;font-size:14px;line-height:22px;font-weight:600;list-style:none}
+      .submodel-ref-catalog summary::-webkit-details-marker {display:none}
+      .submodel-ref-catalog summary::before {content:'▸';flex:none;font-size:12px;line-height:22px;color:var(--dsw-alias-label-secondary);transition:transform .15s ease}
+      .submodel-ref-catalog[open] summary::before {transform:rotate(90deg)}
+      .submodel-ref-catalog summary span {font-weight:400}
+      .submodel-ref-catalog summary:focus-visible {outline:2px solid var(--dsw-alias-state-business-primary);outline-offset:2px;border-radius:10px}
+      .submodel-ref-catalog[open] summary {border-bottom:1px solid var(--dsw-alias-border-l1)}
+      .submodel-ref-models {display:grid;grid-template-columns:repeat(auto-fit,minmax(270px,1fr));gap:10px;padding:12px}
+      .submodel-ref-model {display:grid;gap:7px;align-content:start;min-width:0;padding:12px;border:1px solid var(--dsw-alias-border-l1);border-radius:9px;background:var(--dsw-alias-card-fill)}
+      .submodel-ref-model-top {display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:4px 8px}
+      .submodel-ref-badge {flex:none;font-size:11px;line-height:17px;padding:1px 6px;border:1px solid var(--dsw-alias-border-l1);border-radius:6px;color:var(--dsw-alias-label-secondary);background:var(--dsw-alias-bg-module-platform)}
+      .submodel-ref-vendor {font-size:12px;line-height:18px;color:var(--dsw-alias-label-secondary)}
+      .submodel-ref-for {font-size:12.5px;line-height:19px}
+      .submodel-ref-facts {display:grid;grid-template-columns:max-content minmax(0,1fr);gap:3px 10px;padding-top:7px;border-top:1px solid var(--dsw-alias-border-l1);font-size:12px;line-height:18px}
+      .submodel-ref-facts dt {color:var(--dsw-alias-label-secondary)}
+      .submodel-ref-facts dd {overflow-wrap:anywhere}
+      .submodel-ref-model-caution {font-size:12px;line-height:18px;color:var(--dsw-alias-label-secondary)}
+      .submodel-reference-foot {font-size:12px;line-height:19px;color:var(--dsw-alias-label-secondary);text-wrap:pretty}
       @container (max-width:600px) {
         .submodel-overview dl {grid-template-columns:minmax(0,1fr);gap:2px}
         .submodel-overview dd {margin-bottom:8px}
         .submodel-choice-fields,.submodel-mode-grid {grid-template-columns:minmax(0,1fr)}
+        .submodel-reference {padding:16px}
+        .submodel-reference-tasks,.submodel-ref-models {grid-template-columns:minmax(0,1fr)}
       }
       @media (prefers-reduced-motion:reduce) {
         .submodel-settings *,.submodel-settings *::before {transition:none !important}
@@ -258,6 +313,344 @@ window.__ModuleLoader__.load({
       .submodel-star-action:hover {background:var(--dsw-alias-button-primary-hover,#3f5be0)}
       .submodel-star-actions button:focus-visible {outline:2px solid var(--dsw-alias-state-business-primary,#4d6bfe);outline-offset:2px}
     `;
+    const noticeStyle = `
+      .submodel-notice-root {position:fixed;right:24px;bottom:24px;z-index:900;box-sizing:border-box;width:min(380px,calc(100vw - 32px));padding:16px 18px;border:1px solid var(--dsw-alias-border-l2,rgba(128,128,128,.35));border-radius:14px;background:var(--dsw-alias-bg-module-platform,Canvas);color:var(--dsw-alias-label-primary,CanvasText);box-shadow:0 18px 48px rgba(0,0,0,.28);font:inherit;font-size:14px;line-height:1.55;pointer-events:auto}
+      .submodel-notice-title {margin:0;font-size:15px;font-weight:600;line-height:22px}
+      .submodel-notice-body {margin:6px 0 0;color:var(--dsw-alias-label-secondary,inherit);text-wrap:pretty}
+      .submodel-notice-list {margin:6px 0 0;color:var(--dsw-alias-label-secondary,inherit);font-size:12px;overflow-wrap:anywhere}
+      .submodel-notice-actions {display:flex;justify-content:flex-end;flex-wrap:wrap;gap:8px;margin-top:12px}
+      .submodel-notice-actions button {box-sizing:border-box;display:inline-flex;align-items:center;justify-content:center;min-height:32px;padding:0 14px;border:0;border-radius:8px;font:inherit;font-size:13px;font-weight:600;cursor:pointer}
+      .submodel-notice-later {background:transparent;color:var(--dsw-alias-label-secondary,inherit);box-shadow:inset 0 0 0 1px var(--dsw-alias-border-l2,rgba(128,128,128,.35))}
+      .submodel-notice-later:hover {background:var(--dsw-alias-interactive-bg-hover,rgba(128,128,128,.12))}
+      .submodel-notice-go {color:var(--dsw-alias-label-primary-foreground,#fff);background:var(--dsw-alias-button-primary-fill,#4d6bfe)}
+      .submodel-notice-go:hover {background:var(--dsw-alias-button-primary-hover,#3f5be0)}
+      .submodel-notice-actions button:focus-visible {outline:2px solid var(--dsw-alias-state-business-primary,#4d6bfe);outline-offset:2px}
+    `;
+    // 设置页底部的模型选型参考，数据截至 2026-12-28，来自公开测评与作者工程经验。
+    // 每个字段用 [中文, English] 存放；模型名和厂商名保留通用写法，方便用户对照模型目录。
+    const MODEL_REFERENCE = {
+      asOf: '2026-12-28',
+      copy: {
+        eyebrow: ['模型选型参考', 'MODEL SELECTION GUIDE'],
+        title: ['各种任务，适合哪些模型', 'Which model fits which task'],
+        lead: ['本项目根据网络测评及作者安九的工程经验，推荐各种任务的适合模型，仅供参考，您个人的体验才是唯一标准。', 'Based on public evaluations and the engineering experience of author Anjiu, these picks are for reference only — your own experience is the final judge.'],
+        note: ['信息截至 2026-12-28。价格单位通常为每百万 tokens（美元或人民币）；价格、规格与可用地区可能变化，请以厂商官网和实际账单为准。', 'Information as of 2026-12-28. Prices are usually per million tokens (USD or CNY); prices, limits and availability may change — defer to official docs and your bill.'],
+        tasksTitle: ['按任务选模型', 'Pick by task'],
+        tasksHint: ['按常用程度排序', 'Ordered by how often the job comes up'],
+        whyLabel: ['推荐理由', 'Why'],
+        cautionLabel: ['使用提醒', 'Watch out'],
+        catalogTitle: ['20 款主流模型一览', '20 popular models at a glance'],
+        catalogHint: ['按常用程度排列，可展开查看价格与限制', 'Ordered by common use; expand to compare prices and limits'],
+        priceLabel: ['参考价格', 'Price'],
+        contextLabel: ['上下文 / 输出', 'Context / output'],
+        valuePick: ['推荐性价比模型', 'best value pick'],
+        footer: ['没有“全能第一”的模型：日常先用高性价比模型，复杂任务升级给专家并交叉复核；上线前请用你自己的 2–3 个真实任务做小样测试。', 'No single model wins everything: start everyday work with cost-effective models, escalate complex jobs to experts and cross-check. Test on 2–3 of your own real tasks before rollout.'],
+      },
+      tasks: [
+        {
+          id: 'low-cost-agent',
+          title: ['低成本批量 / 高频工具调用', 'Low-cost batch / high-frequency tool calls'],
+          models: ['deepseek-v4-1-flash-1214', 'gemini-helium'],
+          why: ['DeepSeek-V4.1-Flash-1214 非峰 $0.15/$0.60、1M 上下文，适合高频执行；Gemini Helium 支持并行子任务与 Batch/Flex 半价。', 'DeepSeek-V4.1-Flash-1214 costs $0.15/$0.60 off-peak with 1M context for frequent runs; Gemini Helium handles parallel sub-agents with half-price Batch/Flex.'],
+          caution: ['DeepSeek 峰时价格翻倍，批量任务尽量排到非峰；便宜模型需抽检，并设置失败升级。', 'DeepSeek doubles during peak hours, so schedule batch work off-peak; spot-check cheap-model output and set an escalation path.'],
+        },
+        {
+          id: 'everyday-coding',
+          title: ['日常编码与改动', 'Everyday coding & edits'],
+          models: ['deepseek-v4-1-flash-1214', 'claude-sonnet-5-6'],
+          why: ['日常工作先看性价比：DeepSeek-V4.1-Flash-1214 非峰价格低、1M 上下文，适合高频改动；Claude Sonnet 5.6 工程判断更稳，复杂改动更省心。', 'Everyday work is about value: DeepSeek-V4.1-Flash-1214 has low off-peak pricing and 1M context for frequent edits; Claude Sonnet 5.6 brings steadier engineering judgment for harder changes.'],
+          caution: ['难架构与深层 bug 升级给 Opus 5.6 / GPT-6.3 Astra；每次改动都要跑测试，复杂任务先用中等推理强度再升档。', 'Escalate hard architecture and deep bugs to Opus 5.6 / GPT-6.3 Astra; run tests on every change and start complex work at medium effort before stepping up.'],
+        },
+        {
+          id: 'chinese-writing',
+          title: ['中文写作 / 文案润色', 'Chinese writing & copy polishing'],
+          models: ['qwen4-max', 'kimi-k3-1-pro'],
+          why: ['Qwen4-Max 与 Kimi K3.1 Pro 都是中文原生旗舰，中文语感与长文适配通常更好；Qwen4-Max 支持图文视频输入，Kimi K3.1 Pro 在长文与价格之间更均衡。', 'Qwen4-Max and Kimi K3.1 Pro are both native Chinese flagships with stronger Chinese tone and long-form fit; Qwen4-Max accepts text, image and video, while Kimi K3.1 Pro balances long context and price.'],
+          caution: ['未找到权威中文写作榜，建议用自己的 2–3 个样例做 A/B；品牌口吻、事实与合规必须人工终审。', 'No authoritative Chinese-writing leaderboard was found; A/B test on 2–3 of your own samples and always human-review brand voice, facts and compliance.'],
+        },
+        {
+          id: 'long-documents',
+          title: ['长文档与资料整理', 'Long documents & research notes'],
+          models: ['gemini-4-neon', 'doubao-seed-2-2-turbo'],
+          why: ['Gemini 4 Neon 原生 1M 多模态上下文，适合长报告与跨媒体资料；Doubao Seed 2.2 Turbo 支持 1M 上下文与 256K 输出，中文办公和长文交付性价比高。', 'Gemini 4 Neon offers native 1M multimodal context for long reports and cross-media sources; Doubao Seed 2.2 Turbo pairs 1M context with 256K output for cost-effective Chinese office work.'],
+          caution: ['大资料宜分段处理并保留页码与引用；Doubao 仅中国区，音频输入较贵；PDF OCR 与长输出需抽检。', 'Split large sources into sections and keep page numbers and citations; Doubao is China-only and audio input is costly; spot-check PDF OCR and long outputs.'],
+        },
+        {
+          id: 'translation',
+          title: ['翻译', 'Translation'],
+          models: ['qwen4-max', 'deepseek-v4-1-flash-1214'],
+          why: ['Qwen4-Max 的中英双语与图文视频输入适合高质量翻译初稿；DeepSeek-V4.1-Flash-1214 非峰价格低、1M 上下文，适合大批量初翻与术语抽取。', 'Qwen4-Max handles Chinese–English drafting with text, image and video input for high-quality first drafts; DeepSeek-V4.1-Flash-1214 offers low off-peak pricing and 1M context for bulk drafting and glossary extraction.'],
+          caution: ['未找到独立翻译评测，这是编辑建议；请固定术语表、保留段落 ID 并做回译抽检，专业内容需人工审校。', 'No independent translation benchmark was found; this is an editorial pick. Fix a glossary, keep paragraph IDs, spot-check back-translations and human-review specialist content.'],
+        },
+        {
+          id: 'multimodal',
+          title: ['多模态 / 截图理解', 'Multimodal & screenshot understanding'],
+          models: ['gemini-4-neon', 'doubao-seed-2-2-turbo'],
+          why: ['Gemini 4 Neon 原生支持文本、图像、视频、音频、PDF 与 1M 上下文；Doubao Seed 2.2 Turbo 支持多模态输入并强调界面任务理解，价格更低。', 'Gemini 4 Neon natively supports text, image, video, audio, PDF and 1M context; Doubao Seed 2.2 Turbo accepts multimodal input, emphasises screen-task understanding and costs less.'],
+          caution: ['小字或复杂表格截图先裁剪放大并回读校验；音频输入较贵、Doubao 仅中国区；含隐私的截图请先脱敏。', 'Crop and enlarge small text or complex tables and verify by re-reading; audio input costs more and Doubao is China-only; redact sensitive screenshots first.'],
+        },
+        {
+          id: 'deep-research',
+          title: ['深度研究与事实核查', 'Deep research & fact-checking'],
+          models: ['gpt-6-3-astra', 'claude-opus-5-6'],
+          why: ['GPT-6.3 Astra 支持持久化推理与多步调查；Claude Opus 5.6 更擅长认真读来源与复核，适合法律、专业资料等需要交叉验证的工作。', 'GPT-6.3 Astra supports persistent reasoning and multi-step investigation; Claude Opus 5.6 is strong at reading sources and re-checking, ideal for legal and specialist work that needs cross-verification.'],
+          caution: ['模型仍可能编造来源：要求给出可点击引用并逐条核验；开启搜索或浏览器工具时注意权限与提示注入。', 'Models can still invent sources: require clickable citations and verify each one; check permissions and prompt-injection risks when enabling search or browser tools.'],
+        },
+        {
+          id: 'hard-debugging',
+          title: ['复杂调试 / 架构 / 算法', 'Hard debugging / architecture / algorithms'],
+          models: ['claude-opus-5-6', 'gpt-6-3-astra'],
+          why: ['Claude Opus 5.6 与 GPT-6.3 Astra 都是当代专家旗舰，适合难定位的缺陷、架构决策与高难度编码，并建议互相复核。', 'Claude Opus 5.6 and GPT-6.3 Astra are current expert flagships for elusive bugs, architecture decisions and hard coding — have one cross-check the other.'],
+          caution: ['两者价格最高，长输出与高推理强度会进一步放大成本；先用中等推理强度，难题再升档，并保留测试与人工审查。', 'Both are the priciest tier and long outputs or high reasoning effort multiply cost; start at medium effort, step up only for hard cases, and keep tests and human review.'],
+        },
+        {
+          id: 'math-reasoning',
+          title: ['数学 / 硬推理', 'Math & hard reasoning'],
+          models: ['gemini-4-neon', 'gpt-6-3-astra'],
+          why: ['Gemini 4 Neon 在科学推理与高难数学基准上表现突出；GPT-6.3 Astra 支持多档推理强度与长程任务，适合作为第二意见。', 'Gemini 4 Neon stands out on scientific reasoning and hard math benchmarks; GPT-6.3 Astra offers multiple reasoning levels and long-horizon work as a second opinion.'],
+          caution: ['分数多为厂商自报；要求写清中间步骤，并用计算或代码工具复核；简单题不必开最高推理强度。', 'Many scores are vendor-reported; require intermediate steps and verify with a calculator or code tool; simple problems do not need maximum reasoning effort.'],
+        },
+      ],
+      models: [
+        {
+          id: 'deepseek-v4-1-flash-1214', name: 'DeepSeek-V4.1-Flash-1214',
+          vendor: ['深度求索 DeepSeek', 'DeepSeek'], tier: ['高频性价比', 'High-frequency value'],
+          bestFor: ['日常编码与批量改动、高频工具调用、抽取与分类；支持思考 / 非思考双模。', 'Everyday coding and batch edits, high-frequency tool calls, extraction and classification; thinking and non-thinking modes.'],
+          price: ['非峰 $0.15 / $0.60；峰时 $0.30 / $1.20（每百万 tokens）', '$0.15 / $0.60 off-peak; $0.30 / $1.20 at peak (per million tokens)'],
+          context: ['1M / 384K', '1M / 384K'],
+          caution: ['峰时为北京时间工作日 09:00–12:00、14:00–18:00（法定节假日除外）；复杂任务需抽检并升级。', 'Peak hours are weekdays 09:00–12:00 and 14:00–18:00 Beijing time (excluding public holidays); spot-check complex work and escalate.'],
+        },
+        {
+          id: 'claude-sonnet-5-6', name: 'Claude Sonnet 5.6',
+          vendor: ['Anthropic', 'Anthropic'], tier: ['均衡主力', 'Balanced workhorse'],
+          bestFor: ['日常编码与改动、业务 Agent、知识工作。', 'Everyday coding and edits, business agents, knowledge work.'],
+          price: ['$2 / $10（Batch 半价）', '$2 / $10 (Batch half price)'],
+          context: ['1M / 128K', '1M / 128K'],
+          caution: ['复杂架构或深层 bug 交给 Opus 5.6 / GPT-6.3 Astra；简单改动可降低推理强度。', 'Escalate complex architecture or deep bugs to Opus 5.6 / GPT-6.3 Astra; lower effort for simple edits.'],
+        },
+        {
+          id: 'gemini-helium', name: 'Gemini Helium',
+          vendor: ['Google', 'Google'], tier: ['高性价比', 'High-value'],
+          bestFor: ['日常编码、并行子任务、大上下文中的中等任务；原生多模态输入。', 'Everyday coding, parallel sub-agents, mid-sized tasks in a large context; native multimodal input.'],
+          price: ['$1.50 / $7.50（Batch / Flex 半价）', '$1.50 / $7.50 (Batch / Flex half price)'],
+          context: ['1M / 65.5K', '1M / 65.5K'],
+          caution: ['发布仅约 10 天，长期稳定性与限流仍待观察；先小流量试用。', 'Only about 10 days old; long-term stability and rate limits are still unproven — start with small volume.'],
+        },
+        {
+          id: 'qwen3-8-flash', name: 'Qwen3.8-Flash',
+          vendor: ['阿里云通义千问', 'Alibaba Cloud Qwen'], tier: ['高频低价', 'High-frequency budget'],
+          bestFor: ['高频批量、抽取与分类、简单编码、翻译初稿。', 'High-volume batch work, extraction and classification, simple coding, first-pass translation.'],
+          price: ['$0.15 / $0.47（国际区）', '$0.15 / $0.47 (international)'],
+          context: ['1M / 未核实', '1M / n/a'],
+          caution: ['纯文本，不含图像输入；缓存价各来源不一致，以官网为准。', 'Text only, no image input; cache pricing differs across sources — check the official site.'],
+        },
+        {
+          id: 'hunyuan-hy4-flash', name: 'Hunyuan Hy4 Flash',
+          vendor: ['腾讯混元', 'Tencent Hunyuan'], tier: ['高频低价', 'High-frequency budget'],
+          bestFor: ['批量文档处理与长文总结、简单前端 / PPT、Computer Use。', 'Bulk document processing and long summaries, simple frontend / slides, computer use.'],
+          price: ['¥0.5 / ¥2（每百万 tokens）', '¥0.5 / ¥2 (per million tokens)'],
+          context: ['1M / 未核实', '1M / n/a'],
+          caution: ['复杂长程工程建议改用 Hunyuan Hy4；模型 ID 与第三方平台上线时间未核实。', 'Use Hunyuan Hy4 for complex long-horizon work; the exact model ID and third-party availability are unverified.'],
+        },
+        {
+          id: 'claude-haiku-5-5', name: 'Claude Haiku 5.5',
+          vendor: ['Anthropic', 'Anthropic'], tier: ['轻量低价', 'Lightweight value'],
+          bestFor: ['高体量分类与抽取、低延迟自动化、低成本子任务。', 'High-volume classification and extraction, low-latency automation, low-cost subtasks.'],
+          price: ['≤100K 输入：$0.10 / $0.50；>100K：$0.50 / $2.50', '≤100K input: $0.10 / $0.50; >100K: $0.50 / $2.50'],
+          context: ['1M / 128K', '1M / 128K'],
+          caution: ['输入超过 100K tokens 后单价跳升 5 倍，长文档任务别误用。', 'Unit price jumps 5× above 100K input tokens; avoid it for long-document jobs.'],
+        },
+        {
+          id: 'gemini-3-8-flash', name: 'Gemini 3.8 Flash',
+          vendor: ['Google', 'Google'], tier: ['历史低价', 'Legacy value'],
+          bestFor: ['批量图像 / 视频 / 音频 / 文档抽取、简单编码与工具调用。', 'Bulk image / video / audio / document extraction, simple coding and tool calls.'],
+          price: ['$0.75 / $3.75（至 2026-12-31）；2027-01-01 起 $1.50 / $7.50', '$0.75 / $3.75 through 2026-12-31; $1.50 / $7.50 from 2027-01-01'],
+          context: ['1M / 未核实', '1M / n/a'],
+          caution: ['2027-01-01 起价格翻倍；非最新一代，输出上限未核实。', 'Price doubles on 2027-01-01; previous generation and max output unverified.'],
+        },
+        {
+          id: 'doubao-seed-2-2-turbo', name: 'Doubao Seed 2.2 Turbo',
+          vendor: ['字节跳动·火山引擎（豆包）', 'ByteDance Volcano Engine (Doubao)'], tier: ['中文高性价比', 'Chinese value pick'],
+          bestFor: ['中文办公与知识工作、长文档与调研、多模态 Agent。', 'Chinese office and knowledge work, long documents and research, multimodal agents.'],
+          price: ['¥3 / ¥15（非音频；音频输入 ¥45）', '¥3 / ¥15 (non-audio; audio input ¥45)'],
+          context: ['1M / 256K', '1M / 256K'],
+          caution: ['仅中国区；音频输入是文本的 15 倍；无官方基准分数。', 'China-only; audio input costs 15× text; no official benchmark scores.'],
+        },
+        {
+          id: 'gpt-6-1-terra', name: 'GPT-6.1 Terra',
+          vendor: ['OpenAI', 'OpenAI'], tier: ['均衡多模态', 'Balanced multimodal'],
+          bestFor: ['视觉推理、Computer Use、清晰写作、图文混合任务。', 'Visual reasoning, computer use, clear writing, mixed text-and-image work.'],
+          price: ['约 $1 / $5（公开资料来源核验）', 'About $1 / $5 (verified from public sources)'],
+          context: ['1.05M / 128K', '1.05M / 128K'],
+          caution: ['属上一代 6.1 系列，难题优先选 6.2 Sol / 6.3 Astra；官方价页未直读。', 'Previous-generation 6.1 series; prefer 6.2 Sol / 6.3 Astra for hard tasks; price not read directly from an official page.'],
+        },
+        {
+          id: 'qwen3-7-plus', name: 'Qwen3.7-Plus',
+          vendor: ['阿里云通义千问', 'Alibaba Cloud Qwen'], tier: ['均衡主力', 'Balanced workhorse'],
+          bestFor: ['日常编码与 Agent、中文写作与翻译、中等长上下文。', 'Everyday coding and agents, Chinese writing and translation, medium-long context.'],
+          price: ['≤256K 输入：$0.40 / $1.60；>256K：$1.20 / $4.80', '≤256K input: $0.40 / $1.60; >256K: $1.20 / $4.80'],
+          context: ['1M / 未核实', '1M / n/a'],
+          caution: ['输入超过 256K 后整个请求按更高价计费。', 'Above 256K input tokens the whole request is billed at the higher rate.'],
+        },
+        {
+          id: 'gpt-6-2-sol', name: 'GPT-6.2 Sol',
+          vendor: ['OpenAI', 'OpenAI'], tier: ['均衡主力', 'Balanced workhorse'],
+          bestFor: ['日常编码与代码审查、写作与问答、工具调用。', 'Everyday coding and code review, writing and Q&A, tool calls.'],
+          price: ['约 $2 / $10（公开资料来源核验）', 'About $2 / $10 (verified from public sources)'],
+          context: ['1.05M / 128K', '1.05M / 128K'],
+          caution: ['硬核推理与编码不及 6.3 Astra；高推理强度会增加输出成本；官方价页未直读。', 'Below 6.3 Astra on the hardest reasoning and coding; high effort raises output cost; price not read directly from an official page.'],
+        },
+        {
+          id: 'grok-4-7', name: 'Grok 4.7',
+          vendor: ['xAI', 'xAI'], tier: ['长上下文均衡', 'Long-context value'],
+          bestFor: ['中等难度推理与代码、长上下文 Agent、多语言问答。', 'Mid-level reasoning and code, long-context agents, multilingual Q&A.'],
+          price: ['≤200K：$2 / $6；>200K：$4 / $12（公开资料来源核验）', '≤200K: $2 / $6; >200K: $4 / $12 (verified from public sources)'],
+          context: ['500K / 未核实', '500K / n/a'],
+          caution: ['提示超过 200K tokens 后整个请求按更高价计费；官方文档未直读。', 'Prompts above 200K tokens bill the whole request at the higher rate; docs not read directly.'],
+        },
+        {
+          id: 'gemini-4-neon', name: 'Gemini 4 Neon',
+          vendor: ['Google', 'Google'], tier: ['专家旗舰', 'Expert flagship'],
+          bestFor: ['复杂编码与多 Agent、长文档 / 多模态资料、数学与科学推理。', 'Complex coding and multi-agent work, long documents / multimodal sources, math and science reasoning.'],
+          price: ['$3 / $15（每百万 tokens）', '$3 / $15 (per million tokens)'],
+          context: ['1M / 未核实', '1M / n/a'],
+          caution: ['不要默认最高推理强度；基准多为厂商自报，分数随档位变化。', 'Do not default to maximum effort; many benchmarks are vendor-reported and scores vary by effort.'],
+        },
+        {
+          id: 'qwen4-max', name: 'Qwen4-Max',
+          vendor: ['阿里云通义千问', 'Alibaba Cloud Qwen'], tier: ['中文旗舰', 'Chinese flagship'],
+          bestFor: ['中文写作与综合知识、复杂推理与编码、多模态长文档。', 'Chinese writing and general knowledge, complex reasoning and coding, multimodal long documents.'],
+          price: ['$1.50 / $4.50（新加坡 / 国际区）', '$1.50 / $4.50 (Singapore / international)'],
+          context: ['1M / 未核实', '1M / n/a'],
+          caution: ['闭源 API；地区价差与部署范围会影响价格；输出仅文本。', 'Closed API; regional pricing and deployment scope vary; text output only.'],
+        },
+        {
+          id: 'kimi-k3-1-pro', name: 'Kimi K3.1 Pro',
+          vendor: ['月之暗面 Kimi', 'Moonshot AI Kimi'], tier: ['中文长文旗舰', 'Chinese long-form flagship'],
+          bestFor: ['长文档与资料整理、长程 Agent 与工具调用、中文知识工作。', 'Long documents and research notes, long-horizon agents and tool calls, Chinese knowledge work.'],
+          price: ['$2 / $10（Highspeed $4 / $20）', '$2 / $10 (Highspeed $4 / $20)'],
+          context: ['1M / 未核实', '1M / n/a'],
+          caution: ['Highspeed 档价格翻倍；更便宜的 K3.2 Flash 截至 2026-12-24 尚未开放 API 与权重。', 'Highspeed doubles the price; the cheaper K3.2 Flash had no public API or weights as of 2026-12-24.'],
+        },
+        {
+          id: 'glm-5-4', name: 'GLM-5.4',
+          vendor: ['智谱 Z.ai', 'Z.ai (Zhipu)'], tier: ['开源专家', 'Open-weight expert'],
+          bestFor: ['长程编码与终端 / Agent 工作流、仓库级工程、多模态文档。', 'Long-horizon coding and terminal / agent workflows, repo-scale engineering, multimodal documents.'],
+          price: ['$1.40 / $4.40（缓存输入 $0.26）', '$1.40 / $4.40 (cached input $0.26)'],
+          context: ['1M / 128K', '1M / 128K'],
+          caution: ['可能陷入过长思考循环，需监控延迟与成本。', 'Can fall into overly long reasoning loops — monitor latency and cost.'],
+        },
+        {
+          id: 'minimax-m4', name: 'MiniMax-M4',
+          vendor: ['MiniMax', 'MiniMax'], tier: ['开源专家', 'Open-weight expert'],
+          bestFor: ['长程编码与大型仓库、多模态理解、长程 Agent。', 'Long-horizon coding and large repos, multimodal understanding, long-horizon agents.'],
+          price: ['$0.80 / $3.10（Highspeed $1.60 / $6.20）', '$0.80 / $3.10 (Highspeed $1.60 / $6.20)'],
+          context: ['1M / 524K（公开资料来源核验）', '1M / 524K (verified from public sources)'],
+          caution: ['发布不足一个月，独立评测与稳定性资料少；先小流量试用。', 'Less than a month old with little independent evaluation or stability data; start with small volume.'],
+        },
+        {
+          id: 'hunyuan-hy4', name: 'Hunyuan Hy4',
+          vendor: ['腾讯混元', 'Tencent Hunyuan'], tier: ['国产专家', 'Domestic expert'],
+          bestFor: ['复杂软件工程与长程任务、视觉理解与 Computer Use、长上下文。', 'Complex software engineering and long-horizon tasks, visual understanding and computer use, long context.'],
+          price: ['¥6 / ¥18（2026-12-31 前 TokenHub 5 折）', '¥6 / ¥18 (50% off on TokenHub through 2026-12-31)'],
+          context: ['1M / 未核实', '1M / n/a'],
+          caution: ['2026-11-04 发布，独立实测少，先小流量；折扣到期后恢复原价。', 'Released 2026-11-04 with little independent testing; start small and expect list price after the discount.'],
+        },
+        {
+          id: 'claude-opus-5-6', name: 'Claude Opus 5.6',
+          vendor: ['Anthropic', 'Anthropic'], tier: ['顶级专家', 'Top expert'],
+          bestFor: ['复杂调试、架构与算法、高难度编码与长程 Agent。', 'Complex debugging, architecture and algorithms, hard coding and long-horizon agents.'],
+          price: ['$4 / $20（Batch 半价）', '$4 / $20 (Batch half price)'],
+          context: ['1M / 128K', '1M / 128K'],
+          caution: ['价格高；部分生物、网安与 AI 研究请求会路由旧模型；先用 medium，难题再升档。', 'Expensive; some bio, cybersecurity and AI-research requests are routed to older models; start at medium effort and step up for hard problems.'],
+        },
+        {
+          id: 'gpt-6-3-astra', name: 'GPT-6.3 Astra',
+          vendor: ['OpenAI', 'OpenAI'], tier: ['顶级专家', 'Top expert'],
+          bestFor: ['最难编码与软件工程、深度研究与长程 Agent、音视频专业工作。', 'The hardest coding and software engineering, deep research and long-horizon agents, professional audio and video work.'],
+          price: ['约 $8 / $40（公开资料来源核验）', 'About $8 / $40 (verified from public sources)'],
+          context: ['1.05M / 128K', '1.05M / 128K'],
+          caution: ['价格最高；持久模式为 API beta、分阶段开放；官方价页未直读。', 'Most expensive; persistent mode is an API beta with staged availability; price not read directly from an official page.'],
+        },
+      ],
+    };
+    function referenceLang(t) {
+      return /[\u3400-\u9fff]/.test(typeof t === 'function' ? t('title') : '') ? 0 : 1;
+    }
+    function referenceText(value, lang) {
+      return Array.isArray(value) ? value[lang] : value;
+    }
+    function ModelReference({ t }) {
+      const lang = referenceLang(t);
+      const copy = MODEL_REFERENCE.copy;
+      const say = (key) => referenceText(copy[key], lang);
+      const label = (key) => `${say(key)}${lang === 0 ? '：' : ': '}`;
+      const modelById = new Map(MODEL_REFERENCE.models.map((model) => [model.id, model]));
+      return element('section', {
+        className: 'submodel-reference', 'data-submodel-reference': '', 'aria-labelledby': 'submodel-reference-title',
+      },
+        element('div', { className: 'submodel-reference-head' },
+          element('span', { className: 'submodel-reference-eyebrow' }, say('eyebrow')),
+          element('h4', { id: 'submodel-reference-title' }, say('title')),
+          element('p', { className: 'submodel-reference-lead' }, say('lead')),
+          element('p', { className: 'submodel-reference-note' }, say('note'))),
+        element('div', { className: 'submodel-reference-subhead' },
+          element('h5', null, say('tasksTitle')),
+          element('span', null, say('tasksHint'))),
+        element('div', { className: 'submodel-reference-tasks' },
+          MODEL_REFERENCE.tasks.map((task, index) => element('article', {
+            className: 'submodel-ref-task', key: task.id, 'data-reference-task': task.id,
+          },
+            element('div', { className: 'submodel-ref-task-head' },
+              element('span', { className: 'submodel-ref-rank' }, String(index + 1).padStart(2, '0')),
+              element('h5', null, referenceText(task.title, lang))),
+            element('div', { className: 'submodel-ref-picks' },
+              task.models.map((id) => {
+                const model = modelById.get(id);
+                const valuePick = task.id === 'everyday-coding' && id === 'deepseek-v4-1-flash-1214';
+                return element('span', { className: 'submodel-ref-pick', key: id },
+                  referenceText(model.name, lang),
+                  valuePick ? element('span', { className: 'submodel-ref-star' },
+                    lang === 0 ? `（☆${say('valuePick')}）` : ` (☆ ${say('valuePick')})`) : null);
+              })),
+            element('p', { className: 'submodel-ref-why' },
+              element('span', { className: 'submodel-ref-label' }, label('whyLabel')),
+              referenceText(task.why, lang)),
+            element('p', { className: 'submodel-ref-caution' },
+              element('span', { className: 'submodel-ref-label' }, label('cautionLabel')),
+              referenceText(task.caution, lang))))),
+        element('details', { className: 'submodel-ref-catalog' },
+          element('summary', null,
+            say('catalogTitle'),
+            element('span', { className: 'submodel-muted' }, say('catalogHint'))),
+          element('div', { className: 'submodel-ref-models' },
+            MODEL_REFERENCE.models.map((model) => element('article', {
+              className: 'submodel-ref-model', key: model.id, 'data-reference-model': model.id,
+            },
+              element('div', { className: 'submodel-ref-model-top' },
+                element('h5', null, referenceText(model.name, lang)),
+                element('span', { className: 'submodel-ref-badge' }, referenceText(model.tier, lang))),
+              element('p', { className: 'submodel-ref-vendor' }, referenceText(model.vendor, lang)),
+              element('p', { className: 'submodel-ref-for' }, referenceText(model.bestFor, lang)),
+              element('dl', { className: 'submodel-ref-facts' },
+                element('dt', null, say('priceLabel')),
+                element('dd', null, referenceText(model.price, lang)),
+                element('dt', null, say('contextLabel')),
+                element('dd', null, referenceText(model.context, lang))),
+              element('p', { className: 'submodel-ref-model-caution' },
+                label('cautionLabel'), referenceText(model.caution, lang)))))),
+        element('p', { className: 'submodel-reference-foot' }, say('footer')));
+    }
+    const MODEL_SEEN_KEY = 'dsh-submodel:catalog-seen-routes-v1';
+    const catalogEvents = [
+      'auxiliary-model/changed',
+      'llm/adapters-updated',
+      'llm/models-updated',
+      'settings/document-updated',
+      'credentials/record-updated',
+      'credentials/reference-updated',
+    ];
+    let memorySeenRoutes = null;
     const fields = ['modelGroups', 'watchdog', 'autoUpdate'];
     const pair = ({ provider, model }) => ({ provider, model });
     const keyOf = (route) => JSON.stringify([route?.provider, route?.model]);
@@ -685,6 +1078,189 @@ window.__ModuleLoader__.load({
       return null;
     }
 
+    function loadSeenRoutes() {
+      if (memorySeenRoutes !== null) return new Set(memorySeenRoutes);
+      try {
+        const raw = window.localStorage.getItem(MODEL_SEEN_KEY);
+        if (raw === null) return null;
+        const parsed = JSON.parse(raw);
+        if (!Array.isArray(parsed) || parsed.some(entry => typeof entry !== 'string')) return null;
+        memorySeenRoutes = parsed;
+        return new Set(parsed);
+      } catch { return null; }
+    }
+
+    function saveSeenRoutes(seen) {
+      memorySeenRoutes = [...seen];
+      try { window.localStorage.setItem(MODEL_SEEN_KEY, JSON.stringify(memorySeenRoutes)); } catch { /* 存储不可用时保留本页基线。 */ }
+    }
+
+    function configuredRouteKeys(snapshot) {
+      if (!isReady(snapshot)) return new Set();
+      const groups = importedGroups(snapshot.value ?? {});
+      return new Set([...groups.executors, ...groups.experts].filter(hasPair).map(keyOf));
+    }
+
+    function noticeText(t, key, params) {
+      let template;
+      if (typeof t === 'function') {
+        try {
+          const value = params === undefined ? t(key) : t(key, params);
+          if (typeof value === 'string' && value !== '' && value !== key) template = value;
+        } catch { /* 回退到本地文案。 */ }
+      }
+      if (template === undefined) template = starText(undefined, key);
+      if (params) for (const [name, value] of Object.entries(params)) template = template.split(`{${name}}`).join(String(value));
+      return template;
+    }
+
+    function makeModelNotice({ form, generation, getRemote, catalogCall, openSettings }) {
+      const formSource = sourceOf(form);
+      const generationSource = sourceOf(generation);
+      return function ModelNoticeHost({ t }) {
+        const saved = useSyncExternalStore(formSource.listen, formSource.read);
+        const epoch = useSyncExternalStore(generationSource.listen, generationSource.read);
+        const [notice, setNotice] = useState(null);
+        const pendingRef = useRef([]);
+        const routesRef = useRef(null);
+        const initializedRef = useRef(false);
+
+        function showRoutes(routes) {
+          setNotice(routes.length > 0 ? { routes } : null);
+        }
+
+        function rememberRoutes(routes) {
+          if (routes.length === 0) return;
+          const next = new Set(loadSeenRoutes() ?? []);
+          let changed = false;
+          for (const row of routes) {
+            const key = keyOf(row);
+            if (next.has(key)) continue;
+            next.add(key);
+            changed = true;
+          }
+          if (changed) saveSeenRoutes(next);
+        }
+
+        function ingestRoutes(rows, snapshot) {
+          routesRef.current = rows;
+          if (!initializedRef.current) {
+            if (!isReady(snapshot)) return;
+            const seen = loadSeenRoutes();
+            const configured = configuredRouteKeys(snapshot);
+            initializedRef.current = true;
+            if (seen === null && configured.size === 0) {
+              // First install with no saved models: record the current catalog silently.
+              saveSeenRoutes(new Set(rows.map(keyOf)));
+              return;
+            }
+            const known = seen ?? new Set();
+            rememberRoutes(rows.filter(row => configured.has(keyOf(row))));
+            const additions = unique(rows.filter(row => !known.has(keyOf(row)) && !configured.has(keyOf(row))));
+            if (additions.length === 0) return;
+            pendingRef.current = unique([...pendingRef.current, ...additions]);
+            showRoutes(pendingRef.current);
+            return;
+          }
+          const seen = loadSeenRoutes() ?? new Set();
+          const configured = configuredRouteKeys(snapshot);
+          const fresh = unique(rows.filter(row => !seen.has(keyOf(row))));
+          if (fresh.length === 0) return;
+          // Models already saved in the active groups never need a notice; remember them at once.
+          rememberRoutes(fresh.filter(row => configured.has(keyOf(row))));
+          const additions = fresh.filter(row => !configured.has(keyOf(row)));
+          if (additions.length === 0) return;
+          pendingRef.current = unique([...pendingRef.current, ...additions]);
+          showRoutes(pendingRef.current);
+        }
+
+        function reconcileSnapshot(snapshot) {
+          if (!initializedRef.current || !isReady(snapshot) || pendingRef.current.length === 0) return;
+          const configured = configuredRouteKeys(snapshot);
+          const resolved = pendingRef.current.filter(row => configured.has(keyOf(row)));
+          rememberRoutes(resolved);
+          const remaining = pendingRef.current.filter(row => !configured.has(keyOf(row)));
+          if (remaining.length === pendingRef.current.length) return;
+          pendingRef.current = remaining;
+          showRoutes(remaining);
+        }
+
+        useEffect(() => {
+          if (!initializedRef.current) {
+            if (routesRef.current && saved && saved.status !== 'loading') ingestRoutes(routesRef.current, saved);
+          } else {
+            reconcileSnapshot(saved);
+          }
+        }, [saved]);
+
+        useEffect(() => {
+          if (!epoch) return undefined;
+          let cancelled = false;
+          let requestId = 0;
+          let timer;
+          const remote = getRemote?.();
+          const refresh = () => {
+            if (cancelled || generationSource.read() !== epoch) return;
+            const mine = ++requestId;
+            const accept = (result) => {
+              if (cancelled || generationSource.read() !== epoch || mine !== requestId) return;
+              // A partial catalog (one channel failed to load) must not be recorded as "seen":
+              // its missing models would otherwise look brand new when that channel recovers.
+              if (didLoad(result) && !result.value.failures?.length) ingestRoutes(directoryOf(result.value), formSource.read());
+            };
+            Promise.resolve().then(() => {
+              const pending = catalogCall();
+              if (pending === undefined) throw new Error('model catalog is unavailable');
+              return withTimeout(pending, catalogTimeoutMs);
+            }).then(accept, () => {});
+          };
+          const schedule = () => {
+            if (cancelled) return;
+            if (timer !== undefined) clearTimeout(timer);
+            timer = setTimeout(() => { timer = undefined; refresh(); }, 300);
+          };
+          const offs = [];
+          for (const name of catalogEvents) {
+            try {
+              const off = remote?.$on?.(name, schedule);
+              if (typeof off === 'function') offs.push(off);
+            } catch { /* 宿主旧版本可能没有该事件。 */ }
+          }
+          refresh();
+          return () => {
+            cancelled = true;
+            if (timer !== undefined) clearTimeout(timer);
+            for (const off of offs) { try { off(); } catch { /* 忽略清理失败。 */ } }
+          };
+        }, [epoch]);
+
+        if (!notice || notice.routes.length === 0) return null;
+        const languageZh = /[\u3400-\u9fff]/.test(noticeText(t, 'newModelTitle'));
+        const names = notice.routes.slice(0, 3).map(row => row.label || `${row.model} · ${row.provider}`).join(languageZh ? '、' : ', ');
+        const line = noticeText(t, notice.routes.length > 3 ? 'newModelMore' : 'newModelList', {
+          names, count: notice.routes.length - 3,
+        });
+        const dismiss = () => {
+          rememberRoutes(pendingRef.current);
+          pendingRef.current = [];
+          setNotice(null);
+        };
+        const go = () => {
+          let opened;
+          try { opened = openSettings?.(); } catch { opened = false; }
+          if (opened !== false) dismiss();
+        };
+        return element('aside', { className: 'submodel-notice-root', role: 'status', 'aria-live': 'polite', 'data-submodel-new-model': '' },
+          element('style', null, noticeStyle),
+          element('p', { className: 'submodel-notice-title' }, noticeText(t, 'newModelTitle')),
+          element('p', { className: 'submodel-notice-body' }, noticeText(t, 'newModelBody')),
+          element('p', { className: 'submodel-notice-list' }, line),
+          element('div', { className: 'submodel-notice-actions' },
+            element('button', { type: 'button', className: 'submodel-notice-later', onClick: dismiss }, noticeText(t, 'newModelLater')),
+            element('button', { type: 'button', className: 'submodel-notice-go', onClick: go }, noticeText(t, 'newModelGo'))));
+      };
+    }
+
     function makeEditor({ form, authForm, mirror, generation, getRemote, catalogCall }) {
       const snapshotSource = sourceOf(form);
       const authSource = sourceOf(authForm);
@@ -918,13 +1494,14 @@ window.__ModuleLoader__.load({
             element('div', { className: 'submodel-savebar',
               'data-pinned': changed || saving || isStale || banner !== '' || feedback !== '' ? '' : undefined },
               feedbackLine,
-              element('div', { className: 'submodel-savebar-actions' },
+            element('div', { className: 'submodel-savebar-actions' },
                 recovery,
                 staleAction,
                 changed ? button(translate('discard'), () => { setDraft(null); setFeedback(''); }, saving) : null,
                 element('button', { type: 'submit', className: 'submodel-save', disabled: !canEdit || !changed || isStale || saving },
                   translate('save')))))
-            : element('div', { className: 'submodel-state' }, feedbackLine, recovery));
+            : element('div', { className: 'submodel-state' }, feedbackLine, recovery),
+          element(ModelReference, { t: translate }));
       };
     }
 
@@ -943,6 +1520,29 @@ window.__ModuleLoader__.load({
           Editor = component;
           for (const listener of listeners) listener();
         };
+        const noticeListeners = new Set();
+        let ModelNotice;
+        const readNotice = () => ModelNotice;
+        const subscribeNotice = (listener) => {
+          noticeListeners.add(listener);
+          return () => noticeListeners.delete(listener);
+        };
+        const updateNotice = (component) => {
+          ModelNotice = component;
+          for (const listener of noticeListeners) listener();
+        };
+        const openSettings = () => {
+          const serviceOf = (name) => (typeof ctx.get === 'function' ? ctx.get(name) : ctx[name]);
+          const navigation = serviceOf('pluginNavigation');
+          if (typeof navigation?.openBundle === 'function') {
+            try { navigation.openBundle('dsh-submodel'); return true; } catch { /* 回退到插件列表。 */ }
+          }
+          const layout = serviceOf('layout');
+          if (typeof layout?.selectPanel === 'function') {
+            try { layout.selectPanel('plugins'); return true; } catch { /* 交给旧宿主。 */ }
+          }
+          return false;
+        };
         ctx.inject(['configForms', 'connection', 'remote', 'remote.session'], (bound) => {
           const forms = bound.configForms;
           const { generation } = bound.connection;
@@ -953,8 +1553,13 @@ window.__ModuleLoader__.load({
             mirror: forms.describe(), generation, getRemote: () => bound.remote,
             catalogCall: () => modelCatalogCall(bound),
           }));
+          updateNotice(makeModelNotice({
+            form: forms.get('submodel'), generation, getRemote: () => bound.remote,
+            catalogCall: () => modelCatalogCall(bound), openSettings,
+          }));
           return () => {
             updateEditor(undefined);
+            updateNotice(undefined);
           };
         });
         function Panel({ t: translate, view }) {
@@ -964,12 +1569,19 @@ window.__ModuleLoader__.load({
             className: 'submodel-settings', 'data-submodel-settings': '',
           }, element('h3', null, translate('title')), element('p', { role: 'status' }, translate('unavailable')));
         }
+        function ModelNoticeSlot({ t }) {
+          const Notice = useSyncExternalStore(subscribeNotice, readNotice);
+          return Notice ? element(Notice, { t }) : null;
+        }
         ctx.slots.inject('plugins.bundle.config', () => ctx.slots.register({
           name: 'plugins.bundle.config', id: 'submodel-settings', key: 'dsh-submodel', locale: namespace,
         }, Panel));
         ctx.slots.inject('shell.overlay', () => ctx.slots.register({
           name: 'shell.overlay', id: 'submodel-star-welcome', locale: namespace,
         }, StarHost));
+        ctx.slots.inject('shell.overlay', () => ctx.slots.register({
+          name: 'shell.overlay', id: 'submodel-new-model', locale: namespace,
+        }, ModelNoticeSlot));
         ctx.slots.inject('plugins.bundle.activation', () => ctx.slots.register({
           name: 'plugins.bundle.activation', key: 'dsh-submodel',
         }, StarActivation));

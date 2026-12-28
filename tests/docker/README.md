@@ -21,7 +21,7 @@ pwsh scripts/dsh-docker.ps1 up
 打开命令打印出的本机登录链接（仅绑定本机回环地址，链接里的临时 token 不要外传）：
 
 - 首次使用先在 **Settings → Models** 配置模型渠道与模型；
-- 在 **Plugins → 派活模型设置** 配置分组和模型；
+- 在 **Plugins → submodel自动选模型派活** 配置分组和模型；
 - 之后测试数据（profile 配置、模型设置、凭据、会话记录）都保存在 Docker 卷里，重启容器不丢失。
 
 ## 迭代流程

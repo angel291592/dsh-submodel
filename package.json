@@ -1,7 +1,7 @@
 {
   "name": "dsh-submodel",
-  "version": "1.3.3",
-  "description": "Multi-model routing for DeepSeek Harness subagents: ordered provider failover, task-specific specialists, and lower-cost routine work. DSH 多模型路由：多套餐备选，按特长派活，常规任务降本。",
+  "version": "1.4.0",
+  "description": "Let models delegate to specialized submodels, cut costly-model usage by 70%+, and configure a fallback chain that keeps long tasks running. DSH 多模型派活：让不同子模型按特长分工，降低 70%+ 高价模型损耗；可配置降级链，单一模型失效时自动切换备用模型，让长程任务不中断。",
   "type": "module",
   "main": "lib/index.js",
   "exports": {
