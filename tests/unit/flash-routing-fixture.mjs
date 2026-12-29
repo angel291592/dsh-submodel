@@ -4438,9 +4438,15 @@ await check('插件介绍：顶部中英简介合并主模型选模说明，设�
   assertEqual(zhMeta.title, 'submodel自动选模型派活', '中文插件名应更新');
   assertEqual(enMeta.title, 'Submodel auto-routing', '英文插件名应更新');
   for (const text of [zhMeta.description, enMeta.description]) {
-    assert(text.includes('70%'), '介绍开头应有 70% 降本钩子');
-    assert(/DeepSeek/.test(text) && /Claude/.test(text) && /GPT/.test(text), '介绍应举 DeepSeek/Claude/GPT 分工例子');
+    assert(!text.includes('70%'), '介绍不应再以未实测的 70% 降本作为钩子');
+    assert(/DeepSeek Harness/.test(text), '介绍应写明 DeepSeek Harness');
   }
+  assert(zhMeta.description.includes('子代理') && zhMeta.description.includes('省钱')
+    && zhMeta.description.includes('假设的算例') && zhMeta.description.includes('不是实测承诺'),
+  '中文介绍应说明帮子代理省钱，并标明假设算例不是实测承诺');
+  assert(/subagent/i.test(enMeta.description) && /cut spending/i.test(enMeta.description)
+    && /hypothetical example/i.test(enMeta.description) && /not a measured promise/i.test(enMeta.description),
+  '英文介绍应说明帮子代理省钱，并标明假设算例不是实测承诺');
   assert(/降级链/.test(zhMeta.description) && /重试用尽/.test(zhMeta.description) && /长程任务不中断/.test(zhMeta.description),
     '中文介绍应说明降级链与长程任务不中断');
   assert(/fallback chain/i.test(enMeta.description) && /exhausts its retries/i.test(enMeta.description)
@@ -4458,6 +4464,15 @@ await check('插件介绍：顶部中英简介合并主模型选模说明，设�
   assert(read('README.md').includes('降级链') && read('README.en.md').includes('fallback chain'), '项目主页应包含降级链宣传点');
   assert(read('docs/plugin-detail.md').includes('submodel自动选模型派活') && read('docs/plugin-detail.md').includes('降级链'),
     '插件详情页应同步新名称与降级链好处');
+  const zhReadme = read('README.md');
+  const enReadme = read('README.en.md');
+  assert(!zhReadme.split('\n')[2].includes('70%') && zhReadme.includes('标明假设的算例')
+    && !enReadme.split('\n')[2].includes('70%') && /hypothetical example/i.test(enReadme),
+  'README 首屏不应再宣称 70% 降本，并应指向标明假设的算例');
+  const pkg = JSON.parse(read('package.json'));
+  for (const keyword of ['省钱', '降本', '子代理', '模型路由', '降级链', '备用模型']) {
+    assert(pkg.keywords.includes(keyword), `package.json 关键词应包含「${keyword}」`);
+  }
 });
 await check('新模型提醒：路由键计算、已配置组判定与文案回退正确', () => {
   const fresh = loadClientInternals();

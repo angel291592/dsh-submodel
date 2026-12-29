@@ -1,10 +1,12 @@
 # dsh-submodel
 
-**Multi-model routing for DeepSeek Harness (DSH): let the main model assign work to different submodels, play to each model's strengths, and help cut costly-model usage by 70% or more.**
+**Multi-model routing for DeepSeek Harness (DSH) subagents: send routine, checkable work to cost-effective models and keep architecture calls, key reviews, and final drafts with expert models to help reduce costly-model usage.**
 
-Use a cost-effective model such as DeepSeek for everyday execution and set Claude or GPT as experts for planning and review (each model can carry its own use note), aiming for quality close to Claude at a cost close to DeepSeek. You can also configure a fallback chain: after the current model exhausts its retries on an eligible failure, the task automatically moves to a backup model in the same group to help long tasks keep going. The project also draws on public evaluations and the engineering experience of author Anjiu to recommend suitable models for different tasks at the bottom of the settings page — for reference only; your own experience is the final judge.
+Describe what each model does well, from frontend and backend work to research and writing, so they can play to their strengths in one workflow: start routine execution with a cost-effective model, keep planning and review with your expert group, and reserve expensive models for judgment and final checks. You can also configure a fallback chain: after the current model exhausts its retries on an eligible failure, the task automatically moves to a backup model in the same group to help long tasks keep going. Actual savings depend on usage, pricing, and how work is split; the project also draws on public evaluations and the engineering experience of author Anjiu to offer a model reference at the bottom of the settings page — for reference only; your own experience is the final judge.
 
 If you already pay for several AI subscriptions or API plans, you don't have to pick a model by hand for every task. `dsh-submodel` helps DSH choose models for delegated work: order your preferred channels and backups, then describe what each model does well, from frontend and backend work to research and writing. Actual savings depend on usage, pricing, and how work is split.
+
+**How much could it save?** Not a fixed discount: it depends on how much work you can hand off, both models' actual prices, and extra request overhead. [See a hypothetical example](#who-it-is-for), then plug in your own bill.
 
 | What you need | How to set it up |
 |---|---|
