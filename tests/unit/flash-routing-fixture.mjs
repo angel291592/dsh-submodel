@@ -491,20 +491,30 @@ await check('resolveDelegationArgs: executor 未配置 effort 时缺省 max', ()
   assert(resolved.ok === true);
   assertEqual(resolved.args.reasoning_effort, 'max');
 });
-await check('resolveDelegationArgs: 显式 low/off/high/xhigh 不被 max 缺省覆盖', () => {
+await check('resolveDelegationArgs: 显式偏离推荐档位时保留调用方选择并标记 deviation 供工具层要求理由', () => {
   for (const effort of ['low', 'off', 'high', 'xhigh']) {
     const resolved = policy.resolveDelegationArgs({ prompt: 'x', reasoning_effort: effort }, 'boss', { ...EXECUTOR, reasoningEffort: 'max' });
     assert(resolved.ok === true);
-    assertEqual(resolved.args.reasoning_effort, effort);
+    assertEqual(resolved.args.reasoning_effort, effort, `调用方显式传 ${effort} 时应保留，不硬覆盖`);
+    assertEqual(resolved.deviation, true, '显式档位与推荐值不同必须标记偏离');
+    assertEqual(resolved.recommendedEffort, 'max', '偏离结果必须带出推荐档位供提示');
   }
+  const same = policy.resolveDelegationArgs({ prompt: 'x', reasoning_effort: 'max' }, 'boss', { ...EXECUTOR, reasoningEffort: 'max' });
+  assertEqual(same.args.reasoning_effort, 'max');
+  assertEqual(same.deviation, undefined, '显式档位与推荐值相同不算偏离');
 });
-await check('resolveDelegationArgs: 非 Flash 显式给了 effort 就保留', () => {
+await check('resolveDelegationArgs: 旧配置显式 executor 档位作为推荐，调用方显式值优先', () => {
   const r = policy.resolveDelegationArgs({ prompt: 'x', reasoning_effort: 'max' }, 'boss', EXECUTOR);
-  assertEqual(r.args.reasoning_effort, 'max', '给了 effort 必须保留');
+  assertEqual(r.args.reasoning_effort, 'max', '调用方显式档位保留');
   assertEqual(r.args.provider, 'fixture-executor', 'route 仍补 executor');
+  assertEqual(r.deviation, true);
+  assertEqual(r.recommendedEffort, 'low', '旧配置的 low 作为推荐档位带出');
+  const omitted = policy.resolveDelegationArgs({ prompt: 'x' }, 'boss', EXECUTOR);
+  assertEqual(omitted.args.reasoning_effort, 'low', '未点名档位时自动采用旧配置推荐值');
+  assertEqual(omitted.deviation, undefined);
 });
 await check('resolveDelegationArgs: 把 default/(default) 这类填空标记当成没点名档位', () => {
-  for (const marker of ['default', '(default)', 'JSONP-not-a-marker']) {
+  for (const marker of ['default', '(default)']) {
     const resolved = policy.resolveDelegationArgs(
       { prompt: 'x', provider: 'fixture-expert', model: 'example-opus', reasoning_effort: marker },
       'boss',
@@ -512,9 +522,15 @@ await check('resolveDelegationArgs: 把 default/(default) 这类填空标记当�
       { executors: [], experts: [{ provider: 'fixture-expert', model: 'example-opus', reasoningEffort: 'high' }] },
     );
     assert(resolved.ok === true);
-    const expected = marker === 'JSONP-not-a-marker' ? marker : 'high';
-    assertEqual(resolved.args.reasoning_effort, expected, `marker=${marker} 应归一到 ${expected}`);
+    assertEqual(resolved.args.reasoning_effort, 'high', `marker=${marker} 应回落到配置档位 high`);
   }
+  const unconfigured = policy.resolveDelegationArgs(
+    { prompt: 'x', provider: 'fixture-expert', model: 'example-opus', reasoning_effort: 'JSONP-not-a-marker' },
+    'boss',
+    EXECUTOR,
+    { executors: [], experts: [{ provider: 'fixture-expert', model: 'example-opus', reasoningEffort: '' }] },
+  );
+  assertEqual(unconfigured.args.reasoning_effort, 'JSONP-not-a-marker', '留空的模型保留调用方传值，非 marker 不被删除');
   const boss = policy.resolveDelegationArgs({ prompt: 'x', reasoning_effort: 'default' }, 'boss', EXECUTOR);
   assertEqual(boss.args.reasoning_effort, 'low', '标记值应回落到执行档的默认档位');
 });
@@ -705,7 +721,8 @@ await check('routingTextFor: 两种顶层模式文本不同且都含关键内容
   const boss = policy.routingTextFor('root', { provider: 'dev-provider', model: 'example-main' }, renderContext);
   assert(eco !== boss, '两模式正文必须不同');
   assert(eco.includes('delegate_task') && boss.includes('delegate_task'));
-  assert(!eco.includes(EXECUTOR.provider), 'Flash 段不该硬编码执行路由');
+  assert(eco.includes(EXECUTOR.provider) && eco.includes(`推荐 reasoning_effort: "${EXECUTOR.reasoningEffort}"`),
+    'Flash 段也必须展示用户配置的执行模型推荐档位，避免主脑看不到设置');
   assert(boss.includes(EXECUTOR.provider) && boss.includes(EXECUTOR.model), 'boss 段应通过占位符注入执行路由');
 });
 await check('routingTextFor: 子代文案不含主脑升级策略，且写明禁止再委派', () => {
@@ -1353,6 +1370,112 @@ await check('createDelegateTool: 不点名时 boss 注入 executor、economize �
     'boss 不点名 → 注入配置执行路由');
   assertEqual([sentRoutes[1].provider, sentRoutes[1].model], [undefined, undefined],
     'economize 不点名 → 继承，不注入路由');
+});
+await check('createDelegateTool: 省略档位自动采用推荐值；无理由的显式偏离被拒且不调用宿主', async () => {
+  const sent = [];
+  const groups = {
+    executors: [{ provider: 'fixture-executor', model: 'example-v4-flash', note: '', reasoningEffort: 'max' }],
+    experts: [{ provider: 'fixture-expert', model: 'example-opus', note: '', reasoningEffort: 'high' }],
+  };
+  const tool = delegation.createDelegateTool({
+    ctx: { tools: { execute: async (input) => {
+      sent.push(JSON.parse(input.calls[0].arguments));
+      return { results: [{ callId: 'C1:delegate', result: { isError: false, value: { kind: 'activation', name: 'child-1' } } }] };
+    } } },
+    nativeDefinition: gateNativeDefinition,
+    executor: EXECUTOR,
+    modelGroups: groups,
+    logger: { info() {} },
+  });
+  await tool.execute({ prompt: 'x' }, gateExec());
+  await tool.execute({ prompt: 'x', reasoning_effort: 'default' }, gateExec());
+  assertEqual(sent[0].reasoning_effort, 'max', '不点名档位时自动采用推荐 max');
+  assertEqual(sent[1].reasoning_effort, 'max', 'default 填空标记回落到推荐 max');
+  for (const args of [
+    { prompt: 'x', reasoning_effort: 'low' },
+    { prompt: 'x', reasoning_effort: 'low', reasoning_effort_reason: '   ' },
+    { prompt: 'x', provider: 'fixture-expert', model: 'example-opus', reasoning_effort: 'low' },
+    { prompt: 'x', provider: 'fixture-expert', model: 'example-opus', reasoning_effort: 'low', reasoning_effort_reason: 42 },
+  ]) {
+    let message = '';
+    try { await tool.execute(args, gateExec()); } catch (error) { message = error.message; }
+    assert(message.includes('reasoning_effort_reason') && message.includes('recommendation'),
+      `显式偏离缺理由必须被拒并指向 reasoning_effort_reason；实际: ${message}`);
+  }
+  assertEqual(sent.length, 2, '被拒绝的调用不得落到宿主');
+  await tool.execute({ prompt: 'x', provider: 'fixture-expert', model: 'example-opus', reasoning_effort: 'high' }, gateExec());
+  assertEqual([sent[2].provider, sent[2].model, sent[2].reasoning_effort],
+    ['fixture-expert', 'example-opus', 'high'], '显式档位与推荐值相同直接放行，不需要理由');
+});
+await check('createDelegateTool: 显式偏离带明确理由时保留档位，且理由字段不透传', async () => {
+  const sent = [];
+  const tool = delegation.createDelegateTool({
+    ctx: { tools: { execute: async (input) => {
+      sent.push(JSON.parse(input.calls[0].arguments));
+      return { results: [{ callId: 'C1:delegate', result: { isError: false, value: { kind: 'activation', name: 'child-1' } } }] };
+    } } },
+    nativeDefinition: gateNativeDefinition,
+    executor: EXECUTOR,
+    modelGroups: {
+      executors: [{ provider: 'fixture-executor', model: 'example-v4-flash', note: '', reasoningEffort: 'max' }],
+      experts: [{ provider: 'fixture-expert', model: 'example-opus', note: '', reasoningEffort: 'high' }],
+    },
+    logger: { info() {} },
+  });
+  await tool.execute({ prompt: 'x', reasoning_effort: 'low', reasoning_effort_reason: '只读快速检索，低延迟优先' }, gateExec());
+  await tool.execute({ prompt: 'x', provider: 'fixture-expert', model: 'example-opus', reasoning_effort: 'low', reasoning_effort_reason: '只做格式整理，无需强推理' }, gateExec());
+  await tool.execute({ prompt: 'x', reasoning_effort: 'max', reasoning_effort_reason: '与推荐相同，但额外说明也应剥离' }, gateExec());
+  assertEqual(sent.map(x => x.reasoning_effort), ['low', 'low', 'max'], '有理由的显式档位保留（含与推荐相同的档位）');
+  assertEqual(sent[1].provider, 'fixture-expert');
+  assert(sent.every(x => !Object.hasOwn(x, 'reasoning_effort_reason')), '插件专用理由字段不得传给原生 subagent');
+});
+await check('createDelegateTool: 无推荐档位的模型自由选择；继承路由同样自动采用推荐值', async () => {
+  const sent = [];
+  const tool = delegation.createDelegateTool({
+    ctx: { tools: { execute: async (input) => {
+      sent.push(JSON.parse(input.calls[0].arguments));
+      return { results: [{ callId: 'C1:delegate', result: { isError: false, value: { kind: 'activation', name: 'child-1' } } }] };
+    } } },
+    nativeDefinition: gateNativeDefinition,
+    executor: { ...EXECUTOR, reasoningEffort: 'max' },
+    modelGroups: {
+      executors: [{ provider: 'fixture-executor', model: 'example-v4-flash', note: '', reasoningEffort: 'max' }],
+      experts: [{ provider: 'fixture-expert', model: 'example-free', note: '', reasoningEffort: '' }],
+    },
+    logger: { info() {} },
+  });
+  await tool.execute({ prompt: 'x', provider: 'fixture-expert', model: 'example-free', reasoning_effort: 'low' }, gateExec());
+  assertEqual([sent[0].model, sent[0].reasoning_effort], ['example-free', 'low'], '留空模型可无理由显式指定档位');
+  assert(!Object.hasOwn(sent[0], 'reasoning_effort_reason'));
+  const eco = () => {
+    const exec = gateExec();
+    exec.agent.session = rootSession(() => ({ id: 's2', config: { provider: 'fixture-executor', model: 'example-v4-flash' } }));
+    return exec;
+  };
+  await tool.execute({ prompt: 'x' }, eco());
+  await tool.execute({ prompt: 'x', reasoning_effort: 'low', reasoning_effort_reason: '快速只读核实' }, eco());
+  assertEqual([sent[1].provider, sent[1].model, sent[1].reasoning_effort], [undefined, undefined, 'max'],
+    '继承当前路由时省略档位自动采用该路由的推荐 max，且不注入 provider/model');
+  assertEqual([sent[2].provider, sent[2].model, sent[2].reasoning_effort], [undefined, undefined, 'low'],
+    '继承当前路由时带理由的显式偏离被保留');
+  assert(!Object.hasOwn(sent[2], 'reasoning_effort_reason'));
+  let message = '';
+  try { await tool.execute({ prompt: 'x', reasoning_effort: 'low' }, eco()); } catch (error) { message = error.message; }
+  assert(message.includes('inherited route') && message.includes('reasoning_effort_reason'), `继承路由偏离无理由也要被拒；实际: ${message}`);
+});
+await check('createDelegateTool: 组合留空时才保留调用方档位', async () => {
+  let sent = null;
+  const tool = delegation.createDelegateTool({
+    ctx: { tools: { execute: async (input) => {
+      sent = JSON.parse(input.calls[0].arguments);
+      return { results: [{ callId: 'C1:delegate', result: { isError: false, value: { kind: 'activation', name: 'child-1' } } }] };
+    } } },
+    nativeDefinition: gateNativeDefinition,
+    executor: { ...EXECUTOR, reasoningEffort: '' },
+    logger: { info() {} },
+  });
+  await tool.execute({ prompt: 'x', reasoning_effort: 'low' }, gateExec());
+  assertEqual(sent.reasoning_effort, 'low', '执行模型明确留空时，调用方仍可临时指定档位');
 });
 await check('cloneNativeParameters: 深拷贝，改副本不影响原定义', () => {
   const native = { parameters: { prompt: { type: 'string' }, provider: { type: 'string' } } };
@@ -2193,12 +2316,54 @@ await check('renderExpertRoutes: 逐行渲染，空数组给"未配置"提示', 
   assert(one.includes('代码专家'));
   assert(one.includes('provider: "fixture-expert"'));
   assert(one.includes('model: "example-opus"'));
+  assert(one.includes('推荐 reasoning_effort: "max"'), '专家路由行必须展示推荐推理档位');
   assertEqual(one.split('\n').length, 1, '一条路由一行');
   const two = policy.renderExpertRoutes([
     { label: 'A', provider: 'pa', model: 'ma' },
     { label: 'B', provider: 'pb', model: 'mb' },
   ]);
   assertEqual(two.split('\n').length, 2, '两条路由两行');
+});
+await check('策略正文：列出各模型推荐档位，并写明可凭明确理由显式偏离', () => {
+  const renderContext = {
+    executor: { provider: 'dsh-opencode-go', model: 'deepseek-v4.1-flash', reasoningEffort: 'max' },
+    experts: [],
+    modelGroups: {
+      executors: [
+        { provider: 'dsh-opencode-go', model: 'deepseek-v4.1-flash', note: '日常执行', reasoningEffort: 'max' },
+        { provider: 'opencode-go3', model: 'deepseek-v4.1-flash', note: '', reasoningEffort: '' },
+      ],
+      experts: [
+        { provider: 'p-gpt', model: 'gpt-6.3-astra', note: '复杂逻辑', reasoningEffort: 'high' },
+        { provider: 'p-gpt', model: 'gpt-6.2-sol', note: '', reasoningEffort: 'max' },
+      ],
+    },
+    texts: {},
+    economyRoutes: [],
+  };
+  const boss = policy.routingTextFor('root', { provider: 'dev-provider', model: 'example-main' }, renderContext);
+  for (const needle of [
+    'dsh-opencode-go', 'opencode-go3', 'deepseek-v4.1-flash', 'p-gpt', 'gpt-6.3-astra', 'gpt-6.2-sol',
+    '推荐 reasoning_effort: "max"', '推荐 reasoning_effort: "high"', '未设推荐档位',
+    '是用户在设置里配置的推荐值，不是硬限制', '省略 `reasoning_effort`', '自动采用所选模型的推荐值',
+    '`reasoning_effort_reason`', '否则 `delegate_task` 会拒绝调用', '未设推荐档位时，省略档位交给模型默认',
+  ]) assert(boss.includes(needle), `主脑策略正文缺少「${needle}」`);
+  const legacyContext = {
+    executor: { provider: 'dsh-opencode-go', model: 'deepseek-v4.1-flash', reasoningEffort: 'max' },
+    experts: [{ label: '代码专家', provider: 'p-gpt', model: 'gpt-6.3-astra', reasoningEffort: 'high' }],
+    texts: {},
+    economyRoutes: [],
+  };
+  for (const route of [
+    { provider: 'dev-provider', model: 'example-main' },
+    { provider: 'dev-provider', model: 'deepseek-flash' },
+  ]) {
+    const text = policy.routingTextFor('root', route, legacyContext);
+    assert(text.includes('recommended reasoning_effort') || text.includes('推荐 reasoning_effort: "max"'),
+      'legacy 配置也必须在策略正文里展示执行模型推荐档位');
+    assert(text.includes('推荐 reasoning_effort: "high"'), 'legacy 专家路由也要展示推荐档位 high');
+    assert(text.includes('reasoning_effort_reason'), 'legacy 与分组模式都要写明偏离需说明理由');
+  }
 });
 await check('renderTemplate: 只替换两个占位符，executor 空为（未配置）', () => {
   const out = policy.renderTemplate('A{{executorRoute}}B{{expertRoutes}}C{{unknown}}', {
@@ -2287,6 +2452,61 @@ await check('delegate_task 工具描述：含 "get its name"、不含 "return it
   assert(!tool.description.includes('return its result'), '不得出现 "return its result" 旧语义');
   assert(!tool.description.includes('(Flash)') && !tool.description.includes('(non-Flash)'), '必须删除 "(Flash)/(non-Flash)" 旧措辞');
   assert(tool.description.includes('ordinary delegation'), '无显式路由时继承当前路由的说法必须保留');
+});
+await check('delegate_task 说明与 schema：逐个展示用户推荐档位，明确可偏离但须给理由，且不改写原生定义', () => {
+  const native = nativeSubagentDefinition();
+  const snapshot = structuredClone(native.parameters);
+  const tool = delegation.createDelegateTool({
+    ctx: { tools: { execute: async () => ({ results: [] }) } },
+    nativeDefinition: native,
+    executor: { provider: 'dsh-opencode-go', model: 'deepseek-v4.1-flash', reasoningEffort: 'max' },
+    modelGroups: {
+      executors: [
+        { provider: 'dsh-opencode-go', model: 'deepseek-v4.1-flash', note: '日常执行', reasoningEffort: 'max' },
+        { provider: 'opencode-go3', model: 'deepseek-v4.1-flash', note: '', reasoningEffort: '' },
+      ],
+      experts: [
+        { provider: 'p-gpt', model: 'gpt-6.3-astra', note: '前端效果、复杂逻辑', reasoningEffort: 'high' },
+        { provider: 'p-gpt', model: 'gpt-6.2-sol', note: '', reasoningEffort: 'max' },
+      ],
+    },
+    logger: { info() {} },
+  });
+  for (const needle of [
+    'dsh-opencode-go', 'deepseek-v4.1-flash', 'opencode-go3', 'p-gpt', 'gpt-6.3-astra', 'gpt-6.2-sol',
+    'recommended reasoning_effort: "max"', 'recommended reasoning_effort: "high"',
+    'no recommended reasoning_effort', 'default executor when provider/model are omitted',
+    'advisory, not hard limits', 'specific, clear task reason', '`reasoning_effort_reason`',
+    'without a non-empty reason delegate_task rejects the call', 'explicit justified choice takes precedence',
+    'not forwarded to the native subagent',
+  ]) assert(tool.description.includes(needle), `工具说明缺少「${needle}」:\n${tool.description}`);
+  assertEqual((tool.description.match(/default executor when/g) ?? []).length, 1, '只标第一行执行模型为默认');
+  assert(tool.parameters.properties.reasoning_effort.description.includes('recommended value'),
+    '原生 reasoning_effort 参数说明必须写出推荐值语义');
+  assert(tool.parameters.properties.reasoning_effort.description.includes('rejected'),
+    '参数说明必须告知无理由偏离会被拒绝');
+  assertEqual(tool.parameters.properties.reasoning_effort_reason.type, 'string');
+  assert(tool.parameters.properties.reasoning_effort_reason.description.includes('Required only when deviating'));
+  assert(!tool.parameters.required.includes('reasoning_effort_reason'), '理由只在偏离时必填，不能列为全局必填');
+  assert(!tool.parameters.required.includes('name'), '原有移除 name 的契约保持不变');
+  assertEqual(native.parameters, snapshot, '原生工具参数定义不得被改写');
+  assert(!Object.hasOwn(native.parameters.properties, 'reasoning_effort_reason'));
+  assertEqual(native.parameters.properties.reasoning_effort.description, undefined);
+
+  const legacy = delegation.createDelegateTool({
+    ctx: { tools: { execute: async () => ({ results: [] }) } },
+    nativeDefinition: nativeSubagentDefinition(),
+    executor: { provider: 'dsh-opencode-go', model: 'deepseek-v4.1-flash', reasoningEffort: 'max' },
+    experts: [
+      { provider: 'p-gpt', model: 'gpt-6.3-astra', reasoningEffort: 'high' },
+      { provider: 'p-gpt', model: 'gpt-6.2-sol' },
+    ],
+    logger: { info() {} },
+  });
+  assert(legacy.description.includes('provider "dsh-opencode-go", model "deepseek-v4.1-flash" -> recommended reasoning_effort: "max"'));
+  assert(legacy.description.includes('provider "p-gpt", model "gpt-6.3-astra" -> recommended reasoning_effort: "high"'));
+  assert(legacy.description.includes('provider "p-gpt", model "gpt-6.2-sol" -> recommended reasoning_effort: "max"'),
+    'legacy 专家省略档位沿用 schema 默认 max 作为推荐值');
 });
 await check('apply fail-fast: executor 未配置时记 error 日志且不抛', () => {
   const errors = [];
@@ -2806,30 +3026,158 @@ await check('Config：实时字段可重建，宿主保留严格校验，默认�
   ]) assertThrows(() => entry.Config(invalid));
 });
 
-await check('执行模型默认推理档：省略工具参数，显式档优先', () => {
-  const executor = { ...EXECUTOR, reasoningEffort: '' };
-  assert(!Object.hasOwn(policy.resolveDelegationArgs({ prompt: 'x' }, 'boss', executor).args, 'reasoning_effort'));
-  assertEqual(policy.resolveDelegationArgs({ prompt: 'x', reasoning_effort: 'high' }, 'boss', executor).args.reasoning_effort, 'high');
+await check('执行模型推荐档位：省略自动采用，显式偏离保留并标记，留空不推荐', () => {
+  const blank = { ...EXECUTOR, reasoningEffort: '' };
+  const omittedBlank = policy.resolveDelegationArgs({ prompt: 'x' }, 'boss', blank);
+  assert(!Object.hasOwn(omittedBlank.args, 'reasoning_effort'), '留空模型无推荐时不注入档位');
+  assertEqual(omittedBlank.deviation, undefined);
+  const explicitBlank = policy.resolveDelegationArgs({ prompt: 'x', reasoning_effort: 'high' }, 'boss', blank);
+  assertEqual(explicitBlank.args.reasoning_effort, 'high', '留空模型可自由显式指定档位');
+  assertEqual(explicitBlank.deviation, undefined, '无推荐值时不算偏离');
+  const legacyDefault = policy.resolveDelegationArgs({ prompt: 'x' }, 'boss', { provider: EXECUTOR.provider, model: EXECUTOR.model });
+  assertEqual(legacyDefault.args.reasoning_effort, 'max', 'legacy 省略档位按 schema 默认 max 作为推荐');
+  assertEqual(legacyDefault.deviation, undefined);
+  const recommended = { ...EXECUTOR, reasoningEffort: 'max' };
+  const auto = policy.resolveDelegationArgs({ prompt: 'x' }, 'boss', recommended);
+  assertEqual(auto.args.reasoning_effort, 'max', '未点名档位时自动采用推荐 max');
+  assertEqual(auto.deviation, undefined);
+  const same = policy.resolveDelegationArgs({ prompt: 'x', reasoning_effort: 'max' }, 'boss', recommended);
+  assertEqual(same.args.reasoning_effort, 'max');
+  assertEqual(same.deviation, undefined, '与推荐相同的显式档位不算偏离');
+  const low = policy.resolveDelegationArgs({ prompt: 'x', reasoning_effort: 'low' }, 'boss', recommended);
+  assertEqual(low.args.reasoning_effort, 'low', '调用方显式 low 保留，不再硬覆盖');
+  assertEqual(low.deviation, true);
+  assertEqual(low.recommendedEffort, 'max');
+  const marker = policy.resolveDelegationArgs({ prompt: 'x', reasoning_effort: 'default' }, 'boss', recommended);
+  assertEqual(marker.args.reasoning_effort, 'max', 'default 标记仍自动采用推荐');
+  assertEqual(marker.deviation, undefined);
+  const withReason = Object.freeze({ prompt: 'x', reasoning_effort_reason: '只读快速核实，低延迟优先' });
+  const stripped = policy.resolveDelegationArgs(withReason, 'boss', recommended);
+  assert(!Object.hasOwn(stripped.args, 'reasoning_effort_reason'), '插件专用理由字段必须从参数中剥离');
+  assertEqual(stripped.args.reasoning_effort, 'max');
+  assertEqual(withReason.reasoning_effort_reason, '只读快速核实，低延迟优先', '输入对象不被修改');
 });
 
-await check('分组显式点名补默认档位：专家行优先，点名档位优先', () => {
+await check('分组显式点名：推荐档位作为默认，显式不同档位保留并标记偏离，留空自由选择', () => {
   const executor = { ...EXECUTOR, reasoningEffort: '' };
   const groups = {
     executors: [{ provider: 'synthetic-provider', model: 'example-exec', note: '', reasoningEffort: 'low' }],
     experts: [
       { provider: 'synthetic-provider', model: 'example-both', note: '', reasoningEffort: 'max' },
       { provider: 'synthetic-provider', model: 'example-expert', note: '', reasoningEffort: '' },
+      { provider: 'synthetic-provider', model: 'example-high', note: '', reasoningEffort: 'high' },
     ],
   };
-  const call = (args, modelGroups = groups) => policy.resolveDelegationArgs(args, 'boss', executor, modelGroups);
-  assertEqual(call({ prompt: 'x', provider: 'synthetic-provider', model: 'example-both' }).args.reasoning_effort, 'max');
-  assertEqual(call({ prompt: 'x', provider: 'synthetic-provider', model: 'example-both', reasoning_effort: 'high' }).args.reasoning_effort, 'high');
+  const call = (args, modelGroups = groups, extraExperts) => policy.resolveDelegationArgs(
+    args, 'boss', executor, modelGroups, undefined, extraExperts,
+  );
+  const auto = call({ prompt: 'x', provider: 'synthetic-provider', model: 'example-both' });
+  assertEqual(auto.args.reasoning_effort, 'max', '省略档位时采用专家行推荐 max');
+  assertEqual(auto.deviation, undefined);
+  const low = call({ prompt: 'x', provider: 'synthetic-provider', model: 'example-both', reasoning_effort: 'low' });
+  assertEqual(low.args.reasoning_effort, 'low', '显式 low 保留为自主偏离，不被迫改成 max');
+  assertEqual(low.deviation, true);
+  assertEqual(low.recommendedEffort, 'max');
+  const high = call({ prompt: 'x', provider: 'synthetic-provider', model: 'example-both', reasoning_effort: 'high' });
+  assertEqual(high.args.reasoning_effort, 'high');
+  assertEqual(high.deviation, true);
+  assertEqual(call({ prompt: 'x', provider: 'synthetic-provider', model: 'example-high' }).args.reasoning_effort, 'high');
+  const highLow = call({ prompt: 'x', provider: 'synthetic-provider', model: 'example-high', reasoning_effort: 'low' });
+  assertEqual([highLow.args.reasoning_effort, highLow.deviation, highLow.recommendedEffort], ['low', true, 'high']);
   assert(!Object.hasOwn(call({ prompt: 'x', provider: 'synthetic-provider', model: 'example-expert' }).args, 'reasoning_effort'));
-  assertEqual(call({ prompt: 'x', provider: 'synthetic-provider', model: 'example-exec' }).args.reasoning_effort, 'low');
+  const freeLow = call({ prompt: 'x', provider: 'synthetic-provider', model: 'example-expert', reasoning_effort: 'low' });
+  assertEqual(freeLow.args.reasoning_effort, 'low', '留空模型可自由指定档位');
+  assertEqual(freeLow.deviation, undefined);
+  const execAuto = call({ prompt: 'x', provider: 'synthetic-provider', model: 'example-exec' });
+  assertEqual(execAuto.args.reasoning_effort, 'low');
+  assertEqual(execAuto.deviation, undefined);
+  const execMax = call({ prompt: 'x', provider: 'synthetic-provider', model: 'example-exec', reasoning_effort: 'max' });
+  assertEqual([execMax.args.reasoning_effort, execMax.deviation, execMax.recommendedEffort], ['max', true, 'low'],
+    '执行模型的显式偏离同样保留并标记');
   assert(!Object.hasOwn(call({ prompt: 'x', provider: 'unrelated', model: 'elsewhere' }).args, 'reasoning_effort'));
+  const unrelated = call({ prompt: 'x', provider: 'unrelated', model: 'elsewhere', reasoning_effort: 'low' });
+  assertEqual([unrelated.args.reasoning_effort, unrelated.deviation], ['low', undefined], '未配置路由不推荐、不标记偏离');
   assert(!Object.hasOwn(policy.resolveDelegationArgs(
     { prompt: 'x', provider: 'synthetic-provider', model: 'example-both' }, 'boss', executor, undefined,
-  ).args, 'reasoning_effort'), 'legacy 未保存分组时不注入档位');
+  ).args, 'reasoning_effort'), 'legacy 且未传 experts 时不注入档位');
+  const legacyExperts = [{ provider: 'fixture-expert', model: 'example-opus', reasoningEffort: 'high' }];
+  const legacyAuto = policy.resolveDelegationArgs(
+    { prompt: 'x', provider: 'fixture-expert', model: 'example-opus' }, 'boss', executor, undefined, undefined, legacyExperts,
+  );
+  assertEqual(legacyAuto.args.reasoning_effort, 'high', 'legacy 专家显式点名省略档位时采用推荐 high');
+  const legacyLow = policy.resolveDelegationArgs(
+    { prompt: 'x', provider: 'fixture-expert', model: 'example-opus', reasoning_effort: 'low' }, 'boss', executor, undefined, undefined, legacyExperts,
+  );
+  assertEqual([legacyLow.args.reasoning_effort, legacyLow.deviation, legacyLow.recommendedEffort], ['low', true, 'high']);
+  const overlap = {
+    executors: [{ provider: 'synthetic-provider', model: 'example-both', note: '', reasoningEffort: 'low' }],
+    experts: [{ provider: 'synthetic-provider', model: 'example-both', note: '', reasoningEffort: 'max' }],
+  };
+  const overlapAuto = call({ prompt: 'x', provider: 'synthetic-provider', model: 'example-both' }, overlap);
+  assertEqual(overlapAuto.args.reasoning_effort, 'max', '两组重合时省略档位采用专家行推荐 max');
+  assertEqual(overlapAuto.deviation, undefined, '采用推荐值不算偏离');
+  assertEqual(overlapAuto.recommendedEffort, undefined, '未偏离时不带审计用的推荐档位字段');
+});
+
+await check('分组执行模型默认档位：省略采用推荐 max，显式 low 保留并标记偏离，留空自由选择', () => {
+  const configured = {
+    executors: [{ provider: 'synthetic-provider', model: 'example-exec', note: '', reasoningEffort: 'max' }],
+    experts: [],
+  };
+  const configuredExecutor = { provider: 'synthetic-provider', model: 'example-exec', reasoningEffort: 'max' };
+  const auto = policy.resolveDelegationArgs({ prompt: 'x' }, 'boss', configuredExecutor, configured);
+  assertEqual([auto.args.provider, auto.args.model, auto.args.reasoning_effort], ['synthetic-provider', 'example-exec', 'max'],
+    '默认派活省略档位时自动采用推荐 max');
+  assertEqual(auto.deviation, undefined);
+  const low = policy.resolveDelegationArgs({ prompt: 'x', reasoning_effort: 'low' }, 'boss', configuredExecutor, configured);
+  assertEqual([low.args.provider, low.args.model, low.args.reasoning_effort], ['synthetic-provider', 'example-exec', 'low'],
+    '默认派活显式 low 保留，不被强制覆盖');
+  assertEqual([low.deviation, low.recommendedEffort], [true, 'max']);
+  const blank = {
+    executors: [{ provider: 'synthetic-provider', model: 'example-exec', note: '', reasoningEffort: '' }],
+    experts: [],
+  };
+  const blankExecutor = { provider: 'synthetic-provider', model: 'example-exec', reasoningEffort: '' };
+  assert(!Object.hasOwn(policy.resolveDelegationArgs({ prompt: 'x' }, 'boss', blankExecutor, blank).args, 'reasoning_effort'));
+  const freeLow = policy.resolveDelegationArgs({ prompt: 'x', reasoning_effort: 'low' }, 'boss', blankExecutor, blank);
+  assertEqual([freeLow.args.reasoning_effort, freeLow.deviation], ['low', undefined]);
+});
+
+await check('继承当前路由（Flash 模式）：省略采用该路由推荐值，显式偏离保留并标记，未配置不推荐', () => {
+  const groups = {
+    executors: [
+      { provider: 'synthetic-provider', model: 'example-exec', note: '', reasoningEffort: 'max' },
+      { provider: 'synthetic-provider', model: 'example-free', note: '', reasoningEffort: '' },
+    ],
+    experts: [],
+  };
+  const current = route => ({ provider: 'synthetic-provider', model: route });
+  const inherited = policy.resolveDelegationArgs({ prompt: 'x' }, 'economize', EXECUTOR, groups, current('example-exec'));
+  assertEqual(inherited.applied, 'inherit');
+  assertEqual(inherited.args.reasoning_effort, 'max', '继承当前路由省略档位时自动采用推荐 max');
+  assertEqual(inherited.deviation, undefined);
+  assert(inherited.args.provider === undefined && inherited.args.model === undefined, '继承分支不注入 provider/model');
+  const inheritedLow = policy.resolveDelegationArgs(
+    { prompt: 'x', reasoning_effort: 'low' }, 'economize', EXECUTOR, groups, current('example-exec'),
+  );
+  assertEqual(inheritedLow.args.reasoning_effort, 'low', '继承分支显式 low 保留');
+  assertEqual([inheritedLow.deviation, inheritedLow.recommendedEffort], [true, 'max']);
+  assert(inheritedLow.args.provider === undefined && inheritedLow.args.model === undefined);
+  const inheritedSame = policy.resolveDelegationArgs(
+    { prompt: 'x', reasoning_effort: 'max' }, 'economize', EXECUTOR, groups, current('example-exec'),
+  );
+  assertEqual([inheritedSame.args.reasoning_effort, inheritedSame.deviation], ['max', undefined]);
+  const freeLow = policy.resolveDelegationArgs(
+    { prompt: 'x', reasoning_effort: 'low' }, 'economize', EXECUTOR, groups, current('example-free'),
+  );
+  assertEqual([freeLow.args.reasoning_effort, freeLow.deviation], ['low', undefined]);
+  assert(!Object.hasOwn(policy.resolveDelegationArgs(
+    { prompt: 'x' }, 'economize', EXECUTOR, groups, current('example-free'),
+  ).args, 'reasoning_effort'));
+  const unlisted = policy.resolveDelegationArgs(
+    { prompt: 'x', reasoning_effort: 'low' }, 'economize', EXECUTOR, groups, current('elsewhere'),
+  );
+  assertEqual([unlisted.args.reasoning_effort, unlisted.deviation], ['low', undefined], '未配置分组路由不推荐、不标记偏离');
 });
 
 const WATCH_PRIMARY = { provider: 'synthetic-provider', model: 'example-a' };

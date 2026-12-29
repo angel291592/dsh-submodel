@@ -27,7 +27,7 @@
 [![ci](https://github.com/angel291592/dsh-submodel/actions/workflows/ci.yml/badge.svg)](https://github.com/angel291592/dsh-submodel/actions/workflows/ci.yml)
 [![Awesome DSH Plugin](https://awesome-dsh-plugin.com/badge.svg)](https://awesome-dsh-plugin.com/p/angel291592/dsh-submodel/)
 
-**1.5.0** · 新增设置页本地省钱估算（按工作占比、单价之比和额外开销系数算假设账，不联网、不保存），补充首次试跑清单与两篇使用教程，并把固定节省折扣改为标明假设的算例 · [完整变更](CHANGELOG.md)
+**1.5.1** · 把模型配置的推理强度变成主模型可见的推荐档位：默认采用，只有给出具体明确的理由才能通过 `reasoning_effort_reason` 调整，避免子代理在用户不知情时被降档 · [完整变更](CHANGELOG.md)
 
 ## 它适合谁
 
@@ -125,7 +125,7 @@ DSH 原生 `subagent` 默认只允许子代理沿用父会话的路由；要让�
 
 ![插件 → submodel自动选模型派活：顶部「派活一览」实时显示日常任务与棘手问题各由哪个模型承担、还缺什么；截图中模型与渠道名已模糊处理](https://raw.githubusercontent.com/angel291592/dsh-submodel/main/assets/screenshot-settings.png)
 
-![派活模型：两组模型各自排序、写用途备注、设默认推理强度；截图中模型与渠道名已模糊处理](https://raw.githubusercontent.com/angel291592/dsh-submodel/main/assets/screenshot-models.png)
+![派活模型：两组模型各自排序、写用途备注、设推理强度；截图中模型与渠道名已模糊处理](https://raw.githubusercontent.com/angel291592/dsh-submodel/main/assets/screenshot-models.png)
 
 **首次配置向导**：顶层主代理尚未设置执行模型且 `autoConfigure` 开启时，可调用 `configure_submodel`。向导一次询问执行与专家模型，并把选中的模型一并写入插件设置与「子代理」授权；哪一处没写成，结果里会直接说明。保存执行模型后，向导入口随即隐藏。
 
@@ -154,8 +154,8 @@ DSH 原生 `subagent` 默认只允许子代理沿用父会话的路由；要让�
 | `autoUpdate` | `true` | 通过宿主的插件管理器后台检查并安装更新：启动约 30 秒后检查一次，之后每 6 小时检查一次，失败按 1–30 分钟退避重试。只跟随 npm `latest` 标签的稳定正式版，跳过预发布、已弃用、不兼容或不是 bundle 的版本；部分更新立即生效，其余重启 DSH 后生效。宿主不提供更新接口或当前不是通过插件管理器安装时自动跳过。与 `enabled` 无关；设为 `false` 可只在插件页手动更新 |
 | `preset` | `standard` | 只对这个 composition 生效 |
 | `teamFit.enabled` | `true` | 团队队形自检段开关（0.3.0+）：默认开启；需总开关 `enabled` 同时为 `true`、并启用官方 Agent Teams；只对目标 preset 的顶层主代理显示，详见下文。显式设为 `false` 可单独回滚 |
-| `modelGroups` | `legacy`（沿用旧配置） | `executors` 与 `experts` 是两组有序列表，每项 `{provider, model, note?, reasoningEffort?}`。组内不能重复；每个模型都可设默认推理强度：委派未点名档位或自动改派落到该模型时使用，留空交给模型，调用点名的档位优先 |
-| `executor`、`experts` | 未配置 | 仅在未保存两组列表时使用。旧执行模型省略 `reasoningEffort` 时沿用 `max`，设为 `""` 时用模型默认 |
+| `modelGroups` | `legacy`（沿用旧配置） | `executors` 与 `experts` 是两组有序列表，每项 `{provider, model, note?, reasoningEffort?}`。组内不能重复；每个模型都可设**推荐**推理强度：主模型会在策略正文和 `delegate_task` 说明里看到每个模型的推荐值；委派省略 `reasoning_effort`（或传 `default` 等占位词）时自动采用推荐值；只有给出具体明确的理由时，调用方才可以显式传不同档位，并在 `reasoning_effort_reason` 写明，没有理由会被拒绝。留空表示不设推荐，调用方可自由指定或交给模型默认。只作用于该模型的委派，主代理自身档位不变 |
+| `executor`、`experts` | 未配置 | 仅在未保存两组列表时使用。旧执行模型省略 `reasoningEffort` 时推荐值沿用 `max`，设为 `""` 表示不设推荐 |
 | `economyRoutes` | `[]` | 额外声明「便宜路由」，每项 `{provider?, model}`：本次请求命中任一项即算 Flash（economize）模式。`provider` 省略时只按 `model` 匹配；**非空时旧的 flash 后缀规则不再生效** |
 | `texts.economize` / `texts.boss` / `texts.child` | 空 | 非空时整段替换内置正文（替换后不再插值） |
 | `toolName` | `list_subagent_models` | 策略段的能力门控工具名 |
@@ -202,7 +202,7 @@ DSH 原生 `subagent` 默认只允许子代理沿用父会话的路由；要让�
   一律不可用，防止递归派活。
 - **`delegate_task`**：参数与原生 `subagent` 相同（`description`、`prompt`，以及可选的
   `provider` / `model` / `reasoning_effort`；`provider` 与 `model` 必须**成对**传，只给一个会立即失败）。
-  调用未点名 `reasoning_effort` 时，用该模型在两组列表里配置的默认档位（未配置则由模型决定）。
+  调用里省略 `reasoning_effort`（或传 `default` 等占位词）时，自动采用该模型配置的推荐值；调用方显式传不同档位时保留其选择，但必须同时用 `reasoning_effort_reason` 写明具体理由，否则直接拒绝调用（该字段只用于校验，不会传给宿主原生 `subagent`）。模型留空或未配置时表示不设推荐，调用方可自由指定或交给模型默认。
   经 `ctx.tools.execute` 发起真正的原生调用，宿主的 allowlist / 预检 / 权限照旧生效。
   启动成功时原样返回 `{kind: 'activation', name}`。`name` 可用于查看或发信。结果由宿主在子任务结束后通知。
   子代理的 `name` 由插件按**模型 + 渠道**拼成（例如 `deepseek-v4-1-flash-opencode-go2`；点号、空格、括号都会归一成连字符），
@@ -279,7 +279,8 @@ DSH 原生 `subagent` 默认只允许子代理沿用父会话的路由；要让�
 | `0.3.0-rc.3` | 隔离环境安装真实 `0.3.0-rc.3` 并启动 Web 自检通过：配置合成含本插件、Web 启动提供插件客户端模块、启动日志无插件报错。复核当时运行中的 `0.3.0-rc.3` Desktop 已启用 1.2.3：配置 schema 被识别、设置页挂载点激活，当时会话可见 `delegate_task` 与 `list_subagent_models`。离线门禁全绿；真实模型派活、看护自动改派与设置页保存交互尚未在该版重跑 |
 | `0.3.0-rc.4` | 复核时与 npm 最新 `latest` / `next` 及本机 Desktop 对齐。对 17 个直接相关宿主包做 `rc.3` → `rc.4` 逐文件比对：运行时代码一致，仅 `package.json` 的版本或依赖引用变化，本插件无需新增接口适配。隔离 `verify` 通过：真实 `@deepseek-ai/dsh@0.3.0-rc.4` 环境安装本仓库 1.3.1，配置合成含本插件、版本与源码一致、源码语法检查通过、Web 启动提供插件客户端模块、启动日志无本插件报错。另在隔离 Web 环境用真实对话模型发送 3 条消息：新任务首条可见回复以「队形自检：」开头、同任务追问不重复、同会话新任务再次输出；未覆盖所有模型与长对话中的重判质量。离线门禁全绿。 |
 | `0.3.0-rc.5`（历史记录） | 与当时的 npm `next` 及本机 Desktop 对齐。对 npm 安装的 rc.4 宿主（388 个 `@deepseek-ai/*` 包）与本机 rc.5 安装包（391 个，额外 3 个仅桌面端包）逐文件比对：本插件调用的宿主服务、工具、子代理与设置接口运行时代码一致，不需要新增接口适配。1.3.1 的隔离 `verify` 通过；1.3.2 发布前再次以真实 `@deepseek-ai/dsh@0.3.0-rc.5` 隔离 `verify`，同样通过。离线门禁全绿。真实模型派活、看护自动改派与设置页保存交互未在 rc.5 重跑。 |
-| `0.4.0-rc.1`（当前默认测试版本；npm `latest`/`next` 与本机 Desktop） | 2026-12-29 复核时 npm `latest` 与 `next` 均为 `0.4.0-rc.1`，与本机 Desktop 及默认测试版本一致。1.5.0 发版前用本机真实 `0.4.0-rc.1` 在独立 `DSH_HOME` 的隔离 Web 中加载本仓库 1.5.0：新增的本地省钱估算在 1440×900 与 390×844 下完整渲染、无横向溢出、无脚本报错；默认 30/10/1 显示新费用约 73.0%、省约 27.0%，50/20/2 显示 70.0%/30.0%，30/40/10 改述为「反而增加约 90.0%」，overhead 10.1 与空单价逐项标红，刷新后输入回到默认值，估算器不在表单内且输入无 name 属性（不随设置保存）。Docker `verify` 本次在拉取 Dockerfile 前端元数据时网络超时而未取得通过结果，不把它计作通过。此前记录保留：1.4.1 同样在隔离真实 Web 中通过（无重复标题/介绍、无横向溢出）；1.4.0 发布前隔离 Docker `verify` 通过，真实 `0.4.0-rc.1` 容器安装本仓库 1.4.0，配置合成、版本与源码一致、语法检查、Web 启动提供客户端模块均通过，真实 Web 界面验证过模型提醒、设置页与参考区。保留 1.3.2 已核对记录：0.4 起请求终态改由 `agent/request-finish` 承载，看护仅在 `reason.kind === 'error'` 时记录失败，并同时兼容旧事件；自动更新使用宿主公开接口，`autoUpdate` 为可实时保存的 volatile 字段，设置页可实时开关。未在线上等待一次真实新版本自动下载安装全程，也未消耗模型额度重跑真实派活与看护改派。 |
+| `0.4.0-rc.2`（当前默认测试版本；发布 1.5.1 时 npm `latest`/`next`） | 2026-12-30 复核时 npm `latest` 与 `next` 均为 `0.4.0-rc.2`。1.5.1 发版前隔离 Docker `verify` 通过（直连 Dockerfile 前端元数据超时，使用本机已有基础镜像与经典构建器完成构建）：真实 `@deepseek-ai/dsh@0.4.0-rc.2` 安装本仓库 1.5.1，配置合成含本插件、安装版本与源码一致、源码语法检查通过、Web 启动提供 `dsh-submodel/client.js`，自检 PASS。未消耗真实模型额度重跑派活或界面交互；本机 Desktop 当时仍为 `0.4.0-rc.1`。 |
+| `0.4.0-rc.1`（历史记录；1.5.1 发布时本机 Desktop） | 2026-12-29 复核时 npm `latest` 与 `next` 均为 `0.4.0-rc.1`，与本机 Desktop 及当时的默认测试版本一致。1.5.0 发版前用本机真实 `0.4.0-rc.1` 在独立 `DSH_HOME` 的隔离 Web 中加载本仓库 1.5.0：新增的本地省钱估算在 1440×900 与 390×844 下完整渲染、无横向溢出、无脚本报错；默认 30/10/1 显示新费用约 73.0%、省约 27.0%，50/20/2 显示 70.0%/30.0%，30/40/10 改述为「反而增加约 90.0%」，overhead 10.1 与空单价逐项标红，刷新后输入回到默认值，估算器不在表单内且输入无 name 属性（不随设置保存）。Docker `verify` 本次在拉取 Dockerfile 前端元数据时网络超时而未取得通过结果，不把它计作通过。此前记录保留：1.4.1 同样在隔离真实 Web 中通过（无重复标题/介绍、无横向溢出）；1.4.0 发布前隔离 Docker `verify` 通过，真实 `0.4.0-rc.1` 容器安装本仓库 1.4.0，配置合成、版本与源码一致、语法检查、Web 启动提供客户端模块均通过，真实 Web 界面验证过模型提醒、设置页与参考区。保留 1.3.2 已核对记录：0.4 起请求终态改由 `agent/request-finish` 承载，看护仅在 `reason.kind === 'error'` 时记录失败，并同时兼容旧事件；自动更新使用宿主公开接口，`autoUpdate` 为可实时保存的 volatile 字段，设置页可实时开关。未在线上等待一次真实新版本自动下载安装全程，也未消耗模型额度重跑真实派活与看护改派。 |
 | `>0.2.2-rc.5` 的其他版本（含 0.3.x 及以后） | 声明兼容且**不设上限**，新版本默认放行、安装；未逐版验证，若日后宿主接口有破坏性变更再按实测收紧 |
 | `>0.2.2-rc.5` 的其他版本（含 0.3.x 及以后） | 声明兼容且**不设上限**，新版本默认放行、安装；未逐版验证，若日后宿主接口有破坏性变更再按实测收紧 |
 | `0.2.2-rc.1`–`rc.4` | 低于最低支持版本：可安装 `dsh-submodel@0.3.0`，或升级 DSH |
@@ -292,7 +293,7 @@ DSH 原生 `subagent` 默认只允许子代理沿用父会话的路由；要让�
 | 当前会话无权使用所选模型 | 在「子代理」设置允许该模型，再新开会话 |
 | 派活被拒：模型不在派活模型列表 | 先到 **插件 → submodel自动选模型派活** 把它加进两组列表；只加进「子代理」授权不够 |
 | 模型列表加载失败 | 在设置页点「重试加载模型」。已保存但暂时不可用的选择可以保留或删除 |
-| 派活报「Delegation was refused」 | 冒号后面的原句就是宿主给出的原因。若提到 `does not support reasoning effort`，说明档位名不在该模型支持的列表里：省略这个参数，或改用「可用模型」里列出的档位 id |
+| 派活报「Delegation was refused」 | 冒号后面的原句就是宿主给出的原因。若提到 `does not support reasoning effort`：若模型在 submodel 里配置了该模型不支持的推荐档位，到设置页改成支持的档位或留空；若调用方显式偏离了推荐值，改用该模型支持的档位，或省略参数采用推荐值 |
 | 顶部提示「连接已刷新」 | 刷新时正好有未保存的草稿。点「读取最新设置并核对草稿」，核对后就能保存；页面不用重新载入 |
 | 顶部提示「与后台的连接已断开」 | DSH 正在自动重连，连上后页面自己恢复；一直不恢复时重启 DSH 桌面端 |
 | 看不到向导 | 向导只在目标预设的顶层主代理、执行模型未配置且原生选模工具可用时出现 |
@@ -341,7 +342,7 @@ pwsh scripts/dsh-docker.ps1 verify  # 离线自检：确认插件能在真实 DS
 
 | 检查 | 结果 |
 |---|---|
-| fixture | **218** 条断言，`failed: 0` |
+| fixture | **226** 条断言，`failed: 0` |
 | Python 驱动 | **7** 个用例 `OK` |
 | 公共 profile 冒烟 | **10** 条断言，`failed: 0` |
 

@@ -1,6 +1,6 @@
 {
   "name": "dsh-submodel",
-  "version": "1.5.0",
+  "version": "1.5.1",
   "description": "Multi-model routing for DSH subagents: send routine work to cost-effective models, keep expert models for judgment, and configure failover to a backup in the same group. 给 DSH 子代理自动选模型的多模型路由插件：日常任务交给性价比模型、关键判断留给专家模型，帮助降低高价模型用量；可配置失败后的备用模型接力。实际节省取决于用量、单价与分工。",
   "type": "module",
   "main": "lib/index.js",
