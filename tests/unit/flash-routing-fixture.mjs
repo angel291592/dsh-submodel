@@ -3639,7 +3639,7 @@ function loadClientInternals() {
   assert(returnAt >= 0, 'client.js 的模块返回结构已变化：找不到 return 标记');
   const eol = clientSource.includes('\r\n') ? '\r\n' : '\n';
   const instrumented = clientSource.slice(0, returnAt)
-    + `return {${eol}      __clientForTest: { directoryOf, watchdogFields, readinessOf, dictionaries, keyOf, modeLabels, statusTones, modelCatalogCall,`
+    + `return {${eol}      __clientForTest: { directoryOf, watchdogFields, readinessOf, estimateSavings, formatOne, SavingsEstimator, dictionaries, keyOf, modeLabels, statusTones, modelCatalogCall,`
     + ` UpdateFields, StarHost, StarActivation, StarDialog, starText, starSeen, rememberStarSeen, requestStar, takeStarPending, starStyle,`
     + ` STAR_URL, STAR_EVENT, STAR_STORAGE_KEY, STAR_PENDING_KEY, makeModelNotice, noticeText, configuredRouteKeys,`
     + ` loadSeenRoutes, saveSeenRoutes, MODEL_SEEN_KEY, noticeStyle, MODEL_REFERENCE, referenceLang, referenceText, ModelReference },${eol}      `
@@ -4794,6 +4794,248 @@ await check('设置页模型参考：英文渲染使用英文数据与标记', (
   assert(words.includes('Which model fits which task') && words.includes('(☆ best value pick)'), '英文参考页应渲染英文标题与标记');
   assert(words.includes('Kimi K3.1 Pro') && words.includes('Hunyuan Hy4'), '英文目录应列出 Kimi 与混元');
   assertEqual(findVnodes(tree, (node) => node.props?.['data-reference-model']).length, 20);
+});
+
+// ── 18. 设置页省钱估算：纯函数假设算例、输入校验与中英渲染（不联网、不读账单、不保存）──
+const estimateNear = (actual, expected, message) => {
+  assert(typeof actual === 'number' && Math.abs(actual - expected) < 1e-9,
+    `${message ?? '数值不符'}: got ${actual}, want ${expected}`);
+};
+const estimateTranslator = (locale) => (key, params) => {
+  let value = clientInternals.dictionaries[locale][key] ?? key;
+  if (params) for (const [name, item] of Object.entries(params)) value = value.split(`{${name}}`).join(String(item));
+  return value;
+};
+const estimateHost = (locale) => clientInternals.createHookInstance(clientInternals.SavingsEstimator,
+  { t: estimateTranslator(locale) });
+const estimateInput = (tree, field) => findVnodes(tree, (node) => node.type === 'input'
+  && node.props?.['data-submodel-estimate-input'] === field)[0];
+const estimateResultNode = (tree) => findVnodes(tree,
+  (node) => node.props?.['data-submodel-estimate-result'] === '')[0];
+await check('省钱估算：代表性假设值符合公式，含负节省与边界值', () => {
+  const { estimateSavings } = clientInternals;
+  const cases = [
+    [{ share: 30, ratio: 10, overhead: 1 }, 0.73, 0.27],
+    [{ share: 90, ratio: 10, overhead: 1 }, 0.19, 0.81],
+    [{ share: 0, ratio: 10, overhead: 1 }, 1, 0],
+    [{ share: 100, ratio: 0, overhead: 1 }, 0, 1],
+    [{ share: 100, ratio: 100, overhead: 1 }, 1, 0],
+    [{ share: 50, ratio: 10, overhead: 2.5 }, 0.625, 0.375],
+    [{ share: 30, ratio: 40, overhead: 10 }, 1.9, -0.9],
+    [{ share: '50', ratio: ' 10 ', overhead: '2.5' }, 0.625, 0.375],
+  ];
+  for (const [input, newRatio, savedRatio] of cases) {
+    const result = estimateSavings(input);
+    const label = JSON.stringify(input);
+    assertEqual(result.ok, true, `${label} 应合法`);
+    estimateNear(result.newRatio, newRatio, `${label} newRatio`);
+    estimateNear(result.savedRatio, savedRatio, `${label} savedRatio`);
+    estimateNear(result.newPercent, newRatio * 100, `${label} newPercent`);
+    estimateNear(result.savedPercent, savedRatio * 100, `${label} savedPercent`);
+    estimateNear(result.newCost, newRatio * 100, `${label} newCost`);
+    estimateNear(result.savedCost, savedRatio * 100, `${label} savedCost`);
+  }
+});
+await check('省钱估算：非法输入逐字段报错，错误结果不含推算数值', () => {
+  const { estimateSavings } = clientInternals;
+  const expectError = (input, field, code) => {
+    const result = estimateSavings(input);
+    const label = JSON.stringify(input);
+    assertEqual(result.ok, false, `${label} 应非法`);
+    assertEqual(result.errors, [{ field, code }], `${label} 错误定位`);
+    assertEqual(Object.keys(result).sort(), ['errors', 'ok'], '非法结果只含错误列表，不得夹带推算数值');
+  };
+  expectError({ share: '', ratio: 10, overhead: 1 }, 'share', 'required');
+  expectError({ share: '  ', ratio: 10, overhead: 1 }, 'share', 'required');
+  expectError({ share: 'abc', ratio: 10, overhead: 1 }, 'share', 'number');
+  expectError({ share: null, ratio: 10, overhead: 1 }, 'share', 'number');
+  expectError({ share: NaN, ratio: 10, overhead: 1 }, 'share', 'number');
+  expectError({ share: Infinity, ratio: 10, overhead: 1 }, 'share', 'number');
+  expectError({ share: -1, ratio: 10, overhead: 1 }, 'share', 'range');
+  expectError({ share: '100.1', ratio: 10, overhead: 1 }, 'share', 'range');
+  expectError({ share: 30, ratio: '', overhead: 1 }, 'ratio', 'required');
+  expectError({ share: 30, ratio: 'abc', overhead: 1 }, 'ratio', 'number');
+  expectError({ share: 30, ratio: '-1', overhead: 1 }, 'ratio', 'range');
+  expectError({ share: 30, ratio: '100.1', overhead: 1 }, 'ratio', 'range');
+  expectError({ share: 30, ratio: 10, overhead: '' }, 'overhead', 'required');
+  expectError({ share: 30, ratio: 10, overhead: 'x' }, 'overhead', 'number');
+  expectError({ share: 30, ratio: 10, overhead: '0.9' }, 'overhead', 'range');
+  expectError({ share: 30, ratio: 10, overhead: '10.1' }, 'overhead', 'range');
+  assertEqual(estimateSavings({ share: '', ratio: 'abc', overhead: 11 }).errors,
+    [{ field: 'share', code: 'required' }, { field: 'ratio', code: 'number' }, { field: 'overhead', code: 'range' }],
+    '多个字段同时出错时全部收集，按字段顺序返回');
+});
+await check('省钱估算：边界合法值、确定性、不改入参，缺参/null/空对象不抛异常', () => {
+  const { estimateSavings } = clientInternals;
+  for (const input of [
+    { share: 0, ratio: 0, overhead: 1 }, { share: 100, ratio: 100, overhead: 1 },
+    { share: 100, ratio: 0, overhead: 1 }, { share: 30, ratio: 10, overhead: 10 },
+  ]) assertEqual(estimateSavings(input).ok, true, `${JSON.stringify(input)} 应合法`);
+  estimateNear(estimateSavings({ share: 30, ratio: 10, overhead: 10 }).newRatio, 1, '30/10/10 应为 1');
+  const frozen = Object.freeze({ share: '30', ratio: '10', overhead: '1' });
+  const first = estimateSavings(frozen);
+  const second = estimateSavings(frozen);
+  assertEqual(first, second, '同一输入重复调用结果必须一致');
+  assertEqual(frozen, { share: '30', ratio: '10', overhead: '1' }, '不得修改入参');
+  let threw = false;
+  const outcomes = [];
+  try {
+    for (const odd of [undefined, null, {}]) outcomes.push(estimateSavings(odd));
+  } catch {
+    threw = true;
+  }
+  assertEqual(threw, false, '缺参、null 或空对象不得抛异常');
+  assert(outcomes.every((result) => result.ok === false && result.errors.length === 3), '缺参时按字段报告非法');
+});
+await check('省钱估算：数字展示保留 1 位小数，-0 归一为 0.0', () => {
+  const { formatOne } = clientInternals;
+  assertEqual(formatOne(72.99999999999999), '73.0');
+  assertEqual(formatOne(27.000000000000004), '27.0');
+  assertEqual(formatOne(-0.001), '0.0', '-0 必须显示为 0.0');
+  assertEqual(formatOne(0), '0.0');
+  assertEqual(formatOne(-90), '-90.0');
+});
+await check('省钱估算：中文默认渲染 30/10/1，改输入即时重算并显示 90/10/1 的 19.0% 与 81.0%', () => {
+  const host = estimateHost('zh');
+  const tree = host.render();
+  assertEqual(tree.type, 'section');
+  assertEqual(tree.props.className, 'submodel-estimate');
+  assertEqual(tree.props['data-submodel-estimate'], '');
+  const inputs = findVnodes(tree, (node) => node.type === 'input');
+  assertEqual(inputs.map((node) => node.props.type), ['number', 'number', 'number']);
+  assertEqual(inputs.map((node) => node.props['data-submodel-estimate-input']), ['share', 'ratio', 'overhead']);
+  assertEqual(inputs.map((node) => node.props.value), ['30', '10', '1'], '默认假设为 30/10/1');
+  assertEqual(inputs.map((node) => [node.props.min, node.props.max, node.props.step]),
+    [[0, 100, 1], [0, 100, 1], [1, 10, 0.1]], '每个输入带独立范围与步长');
+  for (const input of inputs) {
+    const label = findVnodes(tree, (node) => node.type === 'label' && node.props?.htmlFor === input.props.id)[0];
+    assert(label && vnodeText(label).trim() !== '', '每个输入都要有可读的 label');
+    assertEqual(input.props['aria-invalid'], undefined, '默认值不应标为非法');
+    const described = String(input.props['aria-describedby'] ?? '').split(' ').filter(Boolean);
+    assertEqual(described.length, 1, '未出错时 aria-describedby 指向帮助文案');
+    const help = findVnodes(tree, (node) => node.props?.id === described[0])[0];
+    assert(help && vnodeText(help).trim() !== '', '帮助文案 id 必须存在');
+  }
+  const resultNode = estimateResultNode(tree);
+  assertEqual(resultNode.props.role, 'status');
+  assertEqual(resultNode.props['aria-live'], 'polite');
+  const words = vnodeText(resultNode);
+  assert(words.includes('按这些假设，新费用约为原来的 73.0%，节省约 27.0%。'), '默认假设应算出 73.0% 与 27.0%');
+  assert(words.includes('按假设原费用 100 元计：新费用约 73.0 元，少花约 27.0 元。'), '默认假设应换算成 100 元基数');
+  assert(vnodeText(tree).includes('公式：新费用 = 原费用 × [(1 − s) + s × r × k]'), '固定展示公式');
+  assert(vnodeText(tree).includes('不是实测') && vnodeText(tree).includes('不读取') && vnodeText(tree).includes('不保存'),
+    '说明应包含假设、非实测与不保存输入');
+  estimateInput(tree, 'share').props.onChange({ target: { value: '90' } });
+  const next = host.render();
+  assertEqual(estimateInput(next, 'share').props.value, '90', '输入受控更新');
+  const nextWords = vnodeText(estimateResultNode(next));
+  assert(nextWords.includes('19.0%') && nextWords.includes('81.0%'), '90/10/1 应显示 19.0% 与 81.0%');
+  assert(nextWords.includes('新费用约 19.0 元') && nextWords.includes('少花约 81.0 元'), '90/10/1 的金额换算');
+});
+await check('省钱估算：中文非法输入标红并给出错误文案，结果区只剩占位提示', () => {
+  const host = estimateHost('zh');
+  host.render();
+  estimateInput(host.render(), 'share').props.onChange({ target: { value: 'abc' } });
+  const tree = host.render();
+  const share = estimateInput(tree, 'share');
+  assertEqual(share.props['aria-invalid'], 'true', '非法输入要标 aria-invalid=true');
+  const errorNode = findVnodes(tree, (node) => node.props?.['data-submodel-estimate-error'] === 'share')[0];
+  assert(errorNode && vnodeText(errorNode) === '请输入有效数字', 'share 错误文案');
+  assert(String(share.props['aria-describedby']).split(' ').includes(errorNode.props.id), 'aria-describedby 指向错误文案 id');
+  assertEqual(findVnodes(tree, (node) => node.props?.['data-submodel-estimate-error'] !== undefined).length, 1,
+    '只标出出错的字段');
+  const resultNode = estimateResultNode(tree);
+  assertEqual(vnodeText(resultNode), '先修正标红的数字，再查看估算。', '出错时不显示任何推算数字');
+  assert(!/\d/.test(vnodeText(resultNode)), '占位提示不得夹带数字');
+  estimateInput(tree, 'share').props.onChange({ target: { value: '' } });
+  const empty = host.render();
+  assertEqual(vnodeText(findVnodes(empty, (node) => node.props?.['data-submodel-estimate-error'] === 'share')[0]),
+    '请填写');
+  estimateInput(empty, 'share').props.onChange({ target: { value: '30' } });
+  estimateInput(host.render(), 'overhead').props.onChange({ target: { value: '0.9' } });
+  const badOverhead = host.render();
+  assertEqual(vnodeText(findVnodes(badOverhead, (node) => node.props?.['data-submodel-estimate-error'] === 'overhead')[0]),
+    '请输入 1 到 10 之间的数');
+  assertEqual(estimateInput(badOverhead, 'overhead').props['aria-invalid'], 'true');
+  estimateInput(badOverhead, 'overhead').props.onChange({ target: { value: '1' } });
+  estimateInput(host.render(), 'share').props.onChange({ target: { value: '100.1' } });
+  estimateInput(host.render(), 'ratio').props.onChange({ target: { value: '-1' } });
+  const badRange = host.render();
+  assertEqual(findVnodes(badRange, (node) => node.props?.['data-submodel-estimate-error'] === 'share')
+    .map(vnodeText), ['请输入 0 到 100 之间的数']);
+  assertEqual(findVnodes(badRange, (node) => node.props?.['data-submodel-estimate-error'] === 'ratio')
+    .map(vnodeText), ['请输入 0 到 100 之间的数']);
+  assert(!/\d/.test(vnodeText(estimateResultNode(badRange))), '多个字段出错时同样不显示推算数字');
+});
+await check('省钱估算：负节省改用“增加”口径（30/40/10 → 190.0%），不出现“节省 -”，英文同样处理', () => {
+  const host = estimateHost('zh');
+  host.render();
+  estimateInput(host.render(), 'ratio').props.onChange({ target: { value: '40' } });
+  estimateInput(host.render(), 'overhead').props.onChange({ target: { value: '10' } });
+  const tree = host.render();
+  const words = vnodeText(estimateResultNode(tree));
+  assert(words.includes('新费用约为原来的 190.0%'), '30/40/10 新费用为原来的 190.0%');
+  assert(words.includes('反而增加约 90.0%'), '负节省应显示增加 90.0%');
+  assert(words.includes('新费用约 190.0 元，多花约 90.0 元'), '增加口径的金额换算');
+  assert(!words.includes('节省 -') && !words.includes('节省约 90.0'), '不得出现“节省 -90%”之类说法');
+  assert(!words.includes('少花'), '增加时不得说少花');
+  const en = estimateHost('en');
+  en.render();
+  estimateInput(en.render(), 'ratio').props.onChange({ target: { value: '40' } });
+  estimateInput(en.render(), 'overhead').props.onChange({ target: { value: '10' } });
+  const enWords = vnodeText(estimateResultNode(en.render()));
+  assert(enWords.includes('instead adds about 90.0%') && enWords.includes('190.0%'), '英文增加口径');
+  assert(enWords.includes('adding about 90.0'), '英文金额换算使用增加口径');
+  assert(!/saving about -/.test(enWords), '英文不得出现 saving about -');
+});
+await check('省钱估算：英文默认渲染与中英文案完整，均不作保证', () => {
+  const { dictionaries } = clientInternals;
+  const host = estimateHost('en');
+  const tree = host.render();
+  const words = vnodeText(tree);
+  assert(words.includes('Quick estimate: how much could this split save?'), '英文标题');
+  assert(words.includes('73.0') && words.includes('27.0') && words.includes('100 cost units'), '英文默认结果含 73.0/27.0 与假设基数');
+  assert(words.includes('new cost is about 73.0% of the original') && words.includes('saving about 27.0%'), '英文节省口径');
+  assert(vnodeText(estimateResultNode(tree)).includes('hypothetical original cost of 100 cost units'), '英文基数说明');
+  const zhCopy = Object.entries(dictionaries.zh).filter(([key]) => key.startsWith('estimate'))
+    .map(([, value]) => value).join('\n');
+  const enCopy = Object.entries(dictionaries.en).filter(([key]) => key.startsWith('estimate'))
+    .map(([, value]) => value).join('\n');
+  for (const phrase of ['假设', '不是实测', '不是节省承诺', '不联网', '不读取', '账单', '凭据', '不保存', '刷新']) {
+    assert(zhCopy.includes(phrase), `中文估算文案缺少「${phrase}」`);
+  }
+  for (const phrase of ['hypothetical', 'not a measurement', 'not a promise', 'no network', 'does not read',
+    'bill', 'credentials', 'not saved', 'reset']) {
+    assert(enCopy.includes(phrase), `英文估算文案缺少 ${phrase}`);
+  }
+  assert(!/保证节省|一定省|guaranteed savings/i.test(zhCopy + '\n' + enCopy), '不得出现保证节省一类承诺');
+});
+await check('省钱估算：源码无网络/存储/表单写入，挂载在表单之外且位于模型选型参考之前', () => {
+  const { source } = clientInternals;
+  const start = source.indexOf('function SavingsEstimator');
+  const end = source.indexOf('function ModelReference', start);
+  assert(start >= 0 && end > start, '找不到 SavingsEstimator 或 ModelReference 锚点');
+  const snippet = source.slice(start, end);
+  for (const pattern of [/\bfetch\s*\(/, /\bXMLHttpRequest\b/, /\blocalStorage\b/, /\bsessionStorage\b/, /\bsendBeacon\b/,
+    /form\.mutate/, /\buseEffect\b/, /\buseSyncExternalStore\b/]) {
+    assert(!pattern.test(snippet), `估算组件不得包含 ${pattern}`);
+  }
+  assert(snippet.includes('useState(') && snippet.includes('useId('), '估算组件用 useState 保存输入，用 useId 关联标签');
+  const pureStart = source.indexOf('function estimateSavings');
+  const pureEnd = source.indexOf('function directoryOf', pureStart);
+  assert(pureStart >= 0 && pureEnd > pureStart, '找不到 estimateSavings 或 directoryOf 锚点');
+  const pure = source.slice(pureStart, pureEnd);
+  for (const pattern of [/\bfetch\s*\(/, /\bXMLHttpRequest\b/, /\blocalStorage\b/, /\bsessionStorage\b/, /\bsendBeacon\b/,
+    /\bdocument\b/, /\bwindow\b/, /Math\.random/, /\bDate\b/, /form\.mutate/]) {
+    assert(!pattern.test(pure), `估算纯函数不得依赖 ${pattern}`);
+  }
+  const mountAt = source.indexOf('element(SavingsEstimator, { t: translate })');
+  const modelAt = source.indexOf('element(ModelReference, { t: translate })');
+  const stateAt = source.indexOf(": element('div', { className: 'submodel-state' }");
+  assert(mountAt >= 0, '设置页必须挂载省钱估算');
+  assert(stateAt >= 0 && stateAt < mountAt && mountAt < modelAt,
+    '估算必须位于表单分支之后、模型选型参考之前（form 之外）');
+  assertEqual(source.split('element(SavingsEstimator, { t: translate })').length, 2, '估算组件只能挂载一次');
 });
 
 // ── 输出 ─────────────────────────────────────────────────────────────────────

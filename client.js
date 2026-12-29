@@ -67,6 +67,27 @@ window.__ModuleLoader__.load({
         newModelList: 'New: {names}',
         newModelMore: 'New: {names} and {count} more',
         newModelGo: 'Update settings', newModelLater: 'Not now',
+        estimateEyebrow: 'Local savings estimate · hypothetical',
+        estimateTitle: 'Quick estimate: how much could this split save?',
+        estimateIntro: 'All hypothetical: no network requests, and nothing is read from your bill, prices or credentials. Inputs are not saved and reset to defaults on refresh. This is an estimate, not a measurement or a promise of savings.',
+        estimateShare: 'Share of work handed to cost-effective models (%)',
+        estimateShareHelp: 'Enter the share you are assuming. For example, if 30 of every 100 units of work go to a cost-effective model, enter 30.',
+        estimateRatio: 'Cost-effective price ÷ expert price (%)',
+        estimateRatioHelp: 'If the cheaper model costs 10% as much as the expensive one, enter 10.',
+        estimateOverhead: 'Extra overhead factor k',
+        estimateOverheadHelp: 'Extra usage for delegation, retries and rework. Enter 1 if there is none.',
+        estimateRequired: 'Enter a value.',
+        estimateNumber: 'Enter a valid number.',
+        estimateShareRange: 'Enter a number from 0 to 100.',
+        estimateRatioRange: 'Enter a number from 0 to 100.',
+        estimateOverheadRange: 'Enter a number from 1 to 10.',
+        estimateSaved: 'Under these assumptions, the new cost is about {newPercent}% of the original, saving about {savedPercent}%.',
+        estimateSavedCost: 'With a hypothetical original cost of 100 cost units: the new cost is about {newCost}, saving about {savedCost}.',
+        estimateMore: 'Under these assumptions, the new cost is about {newPercent}% of the original and instead adds about {extraPercent}%.',
+        estimateMoreCost: 'With a hypothetical original cost of 100 cost units: the new cost is about {newCost}, adding about {extraCost}.',
+        estimatePlaceholder: 'Fix the highlighted fields to see the estimate.',
+        estimateFormula: 'Formula: new cost = original cost × [(1 − s) + s × r × k]; s is the work share, r the price ratio and k the extra overhead factor.',
+        estimateNote: 'Hypothetical estimate only — not a measurement and not a promise of savings. It does not read your bill, prices or credentials; actual results depend on real usage, prices, caching, retries and your plan.',
       },
       zh: {
         loading: '正在加载设置', unavailable: '当前配置环境没有可用的设置页。',
@@ -131,6 +152,27 @@ window.__ModuleLoader__.load({
         newModelList: '新增：{names}',
         newModelMore: '新增：{names} 等 {count} 个',
         newModelGo: '去设置', newModelLater: '暂不需要',
+        estimateEyebrow: '本地省钱估算 · 全是假设',
+        estimateTitle: '先算算：这样分工能省多少？',
+        estimateIntro: '全是假设：不联网，也不读取你的账单、价格或凭据；输入不保存，刷新后回到默认值。这是假设估算，不是实测，也不是节省承诺。',
+        estimateShare: '交给性价比模型的工作占比（%）',
+        estimateShareHelp: '只填你假设的比例。例如原来 100 元的工作有 30 元交给性价比模型，就填 30。',
+        estimateRatio: '性价比模型单价 ÷ 专家模型单价（%）',
+        estimateRatioHelp: '便宜模型单价是贵模型的 10% 就填 10。',
+        estimateOverhead: '额外开销系数 k',
+        estimateOverheadHelp: '派活、重试和返工带来的额外用量；没有就填 1。',
+        estimateRequired: '请填写',
+        estimateNumber: '请输入有效数字',
+        estimateShareRange: '请输入 0 到 100 之间的数',
+        estimateRatioRange: '请输入 0 到 100 之间的数',
+        estimateOverheadRange: '请输入 1 到 10 之间的数',
+        estimateSaved: '按这些假设，新费用约为原来的 {newPercent}%，节省约 {savedPercent}%。',
+        estimateSavedCost: '按假设原费用 100 元计：新费用约 {newCost} 元，少花约 {savedCost} 元。',
+        estimateMore: '按这些假设，新费用约为原来的 {newPercent}%，反而增加约 {extraPercent}%。',
+        estimateMoreCost: '按假设原费用 100 元计：新费用约 {newCost} 元，多花约 {extraCost} 元。',
+        estimatePlaceholder: '先修正标红的数字，再查看估算。',
+        estimateFormula: '公式：新费用 = 原费用 × [(1 − s) + s × r × k]；s 是工作占比，r 是单价之比，k 是额外开销系数。',
+        estimateNote: '仅是假设估算，不是实测，也不是节省承诺。不读取你的账单、价格或凭据；实际结果取决于真实用量、单价、缓存、重试与套餐。',
       },
     };
     const style = `
@@ -281,12 +323,25 @@ window.__ModuleLoader__.load({
       .submodel-ref-facts dd {overflow-wrap:anywhere}
       .submodel-ref-model-caution {font-size:12px;line-height:18px;color:var(--dsw-alias-label-secondary)}
       .submodel-reference-foot {font-size:12px;line-height:19px;color:var(--dsw-alias-label-secondary);text-wrap:pretty}
+      .submodel-estimate {display:grid;gap:16px;padding:20px;border:1px solid var(--dsw-alias-border-l1);border-radius:14px;background:var(--dsw-alias-card-fill)}
+      .submodel-estimate-head {display:grid;gap:5px}
+      .submodel-estimate-eyebrow {font-size:11px;line-height:16px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;color:var(--dsw-alias-state-business-primary)}
+      .submodel-estimate-head h4 {font-size:18px;line-height:26px;font-weight:600}
+      .submodel-estimate-lead {font-size:14px;line-height:22px;text-wrap:pretty}
+      .submodel-estimate-fields {display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:14px;align-items:start}
+      .submodel-settings .submodel-estimate-field input[type=number] {max-width:none}
+      .submodel-estimate-result {display:grid;gap:4px;padding:14px 16px;border:1px solid var(--dsw-alias-border-l2);border-radius:10px;background:var(--dsw-alias-bg-module-platform);font-variant-numeric:tabular-nums}
+      .submodel-estimate-result p {font-size:14px;line-height:22px;text-wrap:pretty}
+      .submodel-estimate-formula {font-size:12.5px;line-height:19px;color:var(--dsw-alias-label-primary);font-variant-numeric:tabular-nums;text-wrap:pretty}
+      .submodel-estimate-note {font-size:12px;line-height:19px;color:var(--dsw-alias-label-secondary);text-wrap:pretty}
       @container (max-width:600px) {
         .submodel-overview dl {grid-template-columns:minmax(0,1fr);gap:2px}
         .submodel-overview dd {margin-bottom:8px}
         .submodel-choice-fields,.submodel-mode-grid {grid-template-columns:minmax(0,1fr)}
         .submodel-reference {padding:16px}
         .submodel-reference-tasks,.submodel-ref-models {grid-template-columns:minmax(0,1fr)}
+        .submodel-estimate {padding:16px}
+        .submodel-estimate-fields {grid-template-columns:minmax(0,1fr)}
       }
       @media (prefers-reduced-motion:reduce) {
         .submodel-settings *,.submodel-settings *::before {transition:none !important}
@@ -575,6 +630,63 @@ window.__ModuleLoader__.load({
     function referenceText(value, lang) {
       return Array.isArray(value) ? value[lang] : value;
     }
+    function SavingsEstimator({ t }) {
+      const id = useId();
+      const [raw, setRaw] = useState({ share: '30', ratio: '10', overhead: '1' });
+      const estimate = estimateSavings(raw);
+      const errorText = (error) => {
+        if (!error) return '';
+        if (error.code === 'required') return t('estimateRequired');
+        if (error.code === 'number') return t('estimateNumber');
+        if (error.field === 'share') return t('estimateShareRange');
+        if (error.field === 'ratio') return t('estimateRatioRange');
+        return t('estimateOverheadRange');
+      };
+      const fields = [
+        { field: 'share', label: t('estimateShare'), help: t('estimateShareHelp'), ...estimateLimits.share },
+        { field: 'ratio', label: t('estimateRatio'), help: t('estimateRatioHelp'), ...estimateLimits.ratio },
+        { field: 'overhead', label: t('estimateOverhead'), help: t('estimateOverheadHelp'), ...estimateLimits.overhead },
+      ];
+      const result = estimate.ok
+        ? [
+          element('p', { key: 'estimate-main' }, estimate.savedRatio < 0
+            ? t('estimateMore', { newPercent: formatOne(estimate.newPercent), extraPercent: formatOne(-estimate.savedPercent) })
+            : t('estimateSaved', { newPercent: formatOne(estimate.newPercent), savedPercent: formatOne(estimate.savedPercent) })),
+          element('p', { key: 'estimate-basis' }, estimate.savedRatio < 0
+            ? t('estimateMoreCost', { newCost: formatOne(estimate.newCost), extraCost: formatOne(-estimate.savedCost) })
+            : t('estimateSavedCost', { newCost: formatOne(estimate.newCost), savedCost: formatOne(estimate.savedCost) })),
+        ]
+        : [element('p', { key: 'estimate-placeholder', className: 'submodel-muted' }, t('estimatePlaceholder'))];
+      return element('section', {
+        className: 'submodel-estimate', 'data-submodel-estimate': '', 'aria-labelledby': `${id}-title`,
+      },
+        element('div', { className: 'submodel-estimate-head' },
+          element('span', { className: 'submodel-estimate-eyebrow' }, t('estimateEyebrow')),
+          element('h4', { id: `${id}-title` }, t('estimateTitle')),
+          element('p', { className: 'submodel-estimate-lead' }, t('estimateIntro'))),
+        element('div', { className: 'submodel-estimate-fields' },
+          fields.map(({ field, label, help, min, max, step }) => {
+            const error = estimate.ok ? undefined : estimate.errors.find(item => item.field === field);
+            const inputId = `${id}-${field}`;
+            const helpId = `${inputId}-help`;
+            const errorId = `${inputId}-error`;
+            return element('div', { className: 'submodel-field submodel-estimate-field', key: field },
+              element('label', { htmlFor: inputId }, label),
+              element('input', { id: inputId, type: 'number', inputMode: step === 1 ? 'numeric' : 'decimal',
+                'data-submodel-estimate-input': field, min, max, step, required: true,
+                'aria-invalid': error ? 'true' : undefined,
+                'aria-describedby': error ? `${helpId} ${errorId}` : helpId,
+                value: raw[field],
+                onChange: event => setRaw(previous => ({ ...previous, [field]: event.target.value })) }),
+              element('p', { id: helpId, className: 'submodel-muted' }, help),
+              error ? element('p', { id: errorId, className: 'submodel-field-error', 'data-submodel-estimate-error': field },
+                errorText(error)) : null);
+          })),
+        element('div', { className: 'submodel-estimate-result', 'data-submodel-estimate-result': '',
+          role: 'status', 'aria-live': 'polite' }, ...result),
+        element('p', { className: 'submodel-estimate-formula' }, t('estimateFormula')),
+        element('p', { className: 'submodel-estimate-note' }, t('estimateNote')));
+    }
     function ModelReference({ t }) {
       const lang = referenceLang(t);
       const copy = MODEL_REFERENCE.copy;
@@ -728,6 +840,46 @@ window.__ModuleLoader__.load({
       if (missing > 0) issues.push({ key: 'unavailableSaved', count: missing });
       return issues;
     }
+
+    /** Assumption ranges shared by the estimate function and the three inputs. */
+    const estimateLimits = {
+      share: { min: 0, max: 100, step: 1 },
+      ratio: { min: 0, max: 100, step: 1 },
+      overhead: { min: 1, max: 10, step: 0.1 },
+    };
+
+    /** Local what-if estimate of the cost after handing part of the work to a cheaper model. Pure and offline. */
+    function estimateSavings(input) {
+      const errors = [];
+      const values = {};
+      for (const field of ['share', 'ratio', 'overhead']) {
+        const raw = input?.[field];
+        const text = String(raw).trim();
+        if (text === '') { errors.push({ field, code: 'required' }); continue; }
+        const number = Number(text);
+        if (!Number.isFinite(number)) { errors.push({ field, code: 'number' }); continue; }
+        const { min, max } = estimateLimits[field];
+        if (number < min || number > max) { errors.push({ field, code: 'range' }); continue; }
+        values[field] = number;
+      }
+      if (errors.length > 0) return { ok: false, errors };
+      const share = values.share / 100;
+      const ratio = values.ratio / 100;
+      const overhead = values.overhead;
+      const newRatio = (1 - share) + share * ratio * overhead;
+      const savedRatio = 1 - newRatio;
+      return {
+        ok: true, newRatio, savedRatio,
+        newPercent: newRatio * 100, savedPercent: savedRatio * 100,
+        newCost: newRatio * 100, savedCost: savedRatio * 100,
+      };
+    }
+
+    /** One-decimal display for estimate values; rounds away floating-point noise and never shows "-0.0". */
+    const formatOne = (value) => {
+      const rounded = Math.round(value * 10) / 10;
+      return (rounded === 0 ? 0 : rounded).toFixed(1);
+    };
 
     function directoryOf(catalog) {
       const models = (catalog?.groups ?? []).flatMap((group) => (group.models ?? [])
@@ -1493,6 +1645,7 @@ window.__ModuleLoader__.load({
                 element('button', { type: 'submit', className: 'submodel-save', disabled: !canEdit || !changed || isStale || saving },
                   translate('save')))))
             : element('div', { className: 'submodel-state' }, feedbackLine, recovery),
+          element(SavingsEstimator, { t: translate }),
           element(ModelReference, { t: translate }));
       };
     }

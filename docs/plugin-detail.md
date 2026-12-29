@@ -17,11 +17,16 @@
 - **日常任务降本 · Lower-cost routine work**：测试、检索和资料整理可交给性价比模型；复杂判断和终稿由主模型把关，必要时请专家协助。实际省多少取决于用量、单价和套餐。
 
   Send tests, searches, and source organization to cost-effective models. Keep complex decisions and final drafts with the main model, with expert help when needed. Savings depend on usage, pricing, and plans.
+- **本地省钱估算 · Local savings estimate**：设置页提供纯本地的假设算例，填入工作占比、两边单价之比和额外开销系数 k，即可按假设基数 100 元试算新费用与节省比例；不联网，不读取账单、价格或凭据，输入不保存（刷新后回到默认值），结果不是实测，也不是节省承诺。
+
+  The settings page includes a purely local hypothetical calculator: enter the share of work, the price ratio and the extra overhead factor k to estimate the new cost and savings against a hypothetical base of 100 cost units. It makes no network requests, does not read bills, prices or credentials, saves no inputs (a refresh returns them to their defaults), and its result is not a measurement or a promise of savings.
 
 **三步用起来 · Get started in three steps**
 
 1. 先在 DSH 接好模型渠道；插件不添加渠道或密钥。 · Connect your model providers in DSH first; the plugin does not add providers or keys.
 2. 打开「插件 → submodel自动选模型派活」，设置性价比模型与专家模型并保存；保存即授权，新会话生效。 · Open **Plugins → Submodel auto-routing**, set your cost-effective and expert models, and save. Saving authorizes them for new conversations.
 3. 新开会话发出一个子任务，在子代理执行详情查看实际完成它的模型与返回结果。 · Start a new conversation, send one subagent task, and open its run details to see which model did the work and what it returned.
+
+用法与示例（中文） · Worked examples (Chinese): [把日常活交给性价比模型](https://github.com/angel291592/dsh-submodel/discussions/9) · [限流或超时后换到同组备用模型](https://github.com/angel291592/dsh-submodel/discussions/8)
 
 项目主页、安装说明与更新日志 · Project home, install guide and changelog: [github.com/angel291592/dsh-submodel](https://github.com/angel291592/dsh-submodel)
