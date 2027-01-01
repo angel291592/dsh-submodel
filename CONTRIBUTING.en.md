@@ -25,10 +25,11 @@ scope — please check before filing:
 
 ## Running the tests
 
-Run all three; CI runs exactly these (see `.github/workflows/ci.yml`):
+Run all of them; CI runs exactly these (see `.github/workflows/ci.yml`):
 
 ```bash
 node tests/unit/flash-routing-fixture.mjs ./lib   # pure functions and lifecycle
+node tests/unit/team-default-fixture.mjs ./lib    # team-default sync, hot reload and race regressions
 node tests/unit/public-profile-smoke.mjs          # deterministic smoke on a clean profile
 python -m unittest discover -s tests/unit -v      # Python-driven gate
 ```

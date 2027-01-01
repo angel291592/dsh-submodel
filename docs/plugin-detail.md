@@ -11,6 +11,10 @@
 - **多套餐接力 · Subscription failover**：同一模型的不同渠道，可以排在同一组。遇到符合条件的限流等失败时，可尝试下一位。5 小时限额只是使用场景，插件不读套餐额度或重置时间。
 
   Order the same model across providers in one group. Eligible failures such as rate limits can move to the next entry. A 5-hour quota is a use case, not a timer or balance the plugin tracks.
+- **智能体团队队形自动管理 · Automated agent team formation**：安装并启用后自动开启官方智能体团队，任务开场显示「队形自检：Submodel评估团队协作方法中」。设置页的「自动开启智能体团队」默认勾选，与宿主团队默认开关双向同步，只影响之后新建的顶层会话，已有或恢复的会话保持原选择。旧版宿主没有对应能力时自动跳过。说明文案「推荐打开，主脑会根据任务判断是否需要分配团队以及如何分配，会为95%以上的任务降低token消耗和减少幻觉」是推荐文案，不是实测承诺；模型是否照做取决于任务、模型与配置。
+
+  When installed and enabled, this also turns on the official Agent Teams default and opens each new task with `队形自检：Submodel评估团队协作方法中`. The new **Automatically enable Agent Teams** settings switch is checked by default and stays in sync with the host's Agent Teams default; it affects only newly created top-level conversations, while existing or resumed conversations keep their own choice. Older hosts without the matching capabilities skip this quietly. The explanation “recommended on; the lead agent decides whether to assign a team and how, reducing token use and hallucinations for over 95% of tasks” is recommendation copy, not a measured promise; compliance varies by task, model and configuration.
+
 - **按特长派活 · Model specialization**：给你认可的模型写上「前端界面」「后端逻辑」「报告写作」等备注，供主模型按任务选择，不是强制绑定。
 
   Notes such as “frontend UI,” “backend logic,” or “report writing” guide the main model's choices; they are not fixed rules.

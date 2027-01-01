@@ -59,6 +59,8 @@ window.__ModuleLoader__.load({
         invalidWarn: 'Enter a whole number greater than 0.', invalidGrace: 'Enter a number of seconds from 1 to 600.', invalidRetries: 'Enter 0, 1 or 2.',
         autoUpdate: 'Automatic updates', autoUpdateToggle: 'Keep this plugin up to date automatically',
         autoUpdateHelp: 'Checks for a newer version shortly after DSH starts and every 6 hours, then installs it through the plugin manager. Some updates apply right away; others finish after you restart DSH. Turn this off to update manually from the Plugins page.',
+        autoEnableTeam: 'Agent Teams', autoEnableTeamToggle: 'Automatically enable Agent Teams',
+        autoEnableTeamHelp: 'Recommended on. The lead agent decides whether a team is needed for each task and how to split it; for over 95% of tasks this reduces token use and hallucinations.',
         starTitle: 'We would appreciate your support',
         starBody: 'If this plugin is helpful to you, a star on GitHub supports the creator in continuing to improve it. It only takes a moment.',
         starAction: 'Star on GitHub', starLater: 'Maybe later',
@@ -144,6 +146,8 @@ window.__ModuleLoader__.load({
         invalidWarn: '请输入大于 0 的整数。', invalidGrace: '请输入 1 到 600 之间的秒数。', invalidRetries: '请输入 0、1 或 2。',
         autoUpdate: '自动更新', autoUpdateToggle: '自动保持这个插件为最新版本',
         autoUpdateHelp: 'DSH 启动后不久会检查一次新版本，之后每 6 小时检查一次；发现新版本会在后台通过插件管理器安装。部分更新立即生效，其余在重启 DSH 后完成。关闭后可在「插件」页手动更新。',
+        autoEnableTeam: '智能体团队', autoEnableTeamToggle: '自动开启智能体团队',
+        autoEnableTeamHelp: '推荐打开，主脑会根据任务判断是否需要分配团队以及如何分配，会为95%以上的任务降低token消耗和减少幻觉',
         starTitle: '希望得到您的支持',
         starBody: '如果这个插件对您有帮助，欢迎到 GitHub 点个星，以便创作者持续优化。只需一小会儿。',
         starAction: '去 GitHub 点星', starLater: '以后再说',
@@ -758,7 +762,7 @@ window.__ModuleLoader__.load({
       'credentials/reference-updated',
     ];
     let memorySeenRoutes = null;
-    const fields = ['modelGroups', 'watchdog', 'autoUpdate'];
+    const fields = ['modelGroups', 'watchdog', 'autoUpdate', 'autoEnableTeam'];
     const pair = ({ provider, model }) => ({ provider, model });
     const keyOf = (route) => JSON.stringify([route?.provider, route?.model]);
     const hasPair = (route) => Boolean(route?.provider && route?.model);
@@ -1100,6 +1104,18 @@ window.__ModuleLoader__.load({
           element('span', { className: 'submodel-mode-text' },
             element('span', { className: 'submodel-mode-title' }, translate('autoUpdateToggle')),
             element('span', { className: 'submodel-muted' }, translate('autoUpdateHelp')))));
+    }
+
+    function AutoTeamFields({ value, change, translate }) {
+      const checked = value !== false;
+      return element('section', { className: 'submodel-section', 'data-submodel-section': 'autoEnableTeam', 'aria-label': translate('autoEnableTeam') },
+        element('div', { className: 'submodel-section-head' }, element('h4', null, translate('autoEnableTeam'))),
+        element('label', { className: 'submodel-mode', 'data-checked': checked ? '' : undefined },
+          element('input', { type: 'checkbox', checked, 'data-submodel-field': 'autoEnableTeam',
+            onChange: event => change('autoEnableTeam', event.target.checked) }),
+          element('span', { className: 'submodel-mode-text' },
+            element('span', { className: 'submodel-mode-title' }, translate('autoEnableTeamToggle')),
+            element('span', { className: 'submodel-muted' }, translate('autoEnableTeamHelp')))));
     }
 
     const STAR_STORAGE_KEY = 'dsh-submodel:star-welcome-seen';
@@ -1547,8 +1563,8 @@ window.__ModuleLoader__.load({
           for (const field of fields) {
             if (equal(changes[field], current.value[field])) delete changes[field];
             else if (field === 'watchdog' && changes.watchdog && !equal(draft.source.watchdog, current.value.watchdog)) overlap = true;
-            else if (field === 'autoUpdate' && Object.hasOwn(changes, 'autoUpdate') &&
-              !equal(draft.source.autoUpdate, current.value.autoUpdate)) overlap = true;
+            else if ((field === 'autoUpdate' || field === 'autoEnableTeam') && Object.hasOwn(changes, field) &&
+              !equal(draft.source[field], current.value[field])) overlap = true;
           }
           const changed = Object.keys(changes).length > 0;
           setDraft(changed ? { ...draft, changes, source: current.value, revision: current.revision, epoch } : null);
@@ -1634,6 +1650,7 @@ window.__ModuleLoader__.load({
                 (saved.value.fallbacks?.length > 0 || saved.value.watchdog?.mode === 'retry'),
                 change: edit, models: availableModels, catalog, catalogStatus: catalogState.status, reloadCatalog, allowed, grant, translate }),
               element(MonitoringFields, { value: settings.watchdog, grouped: Boolean(settings.modelGroups?.executors), change: edit, translate }),
+              element(AutoTeamFields, { value: settings.autoEnableTeam, change: edit, translate }),
               element(UpdateFields, { value: settings.autoUpdate, change: edit, translate })),
             element('div', { className: 'submodel-savebar',
               'data-pinned': changed || saving || isStale || banner !== '' || feedback !== '' ? '' : undefined },

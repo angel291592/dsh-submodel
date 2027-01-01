@@ -11,5 +11,6 @@ jobs:
         with: { python-version: '3.12' }
       - run: npm install --no-audit --no-fund
       - run: node tests/unit/flash-routing-fixture.mjs ./lib
+      - run: node tests/unit/team-default-fixture.mjs ./lib
       - run: node tests/unit/public-profile-smoke.mjs
       - run: python -m unittest discover -s tests/unit -v

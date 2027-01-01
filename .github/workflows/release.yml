@@ -152,6 +152,7 @@ jobs:
         run: |
           set -euo pipefail
           node tests/unit/flash-routing-fixture.mjs ./lib
+          node tests/unit/team-default-fixture.mjs ./lib
           node tests/unit/public-profile-smoke.mjs
           python -m unittest discover -s tests/unit -v
 
@@ -171,8 +172,8 @@ jobs:
           node -e '
             const fs = require("fs");
             const data = JSON.parse(fs.readFileSync(process.env.RUNNER_TEMP + "/dry-run.json", "utf8"));
-            if (!data[0] || !Array.isArray(data[0].files) || data[0].files.length !== 17) {
-              console.error("npm pack --dry-run 文件数不是 17");
+            if (!data[0] || !Array.isArray(data[0].files) || data[0].files.length !== 18) {
+              console.error("npm pack --dry-run 文件数不是 18");
               process.exit(1);
             }
           '

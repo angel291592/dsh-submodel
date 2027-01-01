@@ -31,7 +31,7 @@ import zlib from 'node:zlib';
 
 const EXPECTED = {
   name: 'dsh-submodel',
-  version: '1.5.1',
+  version: '1.6.0',
   main: 'lib/index.js',
   type: 'module',
   bundlePatch: './cordis.patch.yml',
@@ -58,6 +58,7 @@ const ALLOWED_FILES = [
   'lib/config.js',
   'lib/watchdog.js',
   'lib/auto-update.js',
+  'lib/team-default.js',
   'client.js',
   'locale/en.json',
   'locale/zh.json',

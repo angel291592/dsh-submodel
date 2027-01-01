@@ -23,15 +23,16 @@
 
 ## 跑测试
 
-改完请跑这三条，CI 跑的是同一组命令（见 `.github/workflows/ci.yml`）：
+改完请跑这些测试，CI 跑的是同一组命令（见 `.github/workflows/ci.yml`）：
 
 ```bash
 node tests/unit/flash-routing-fixture.mjs ./lib   # 纯函数与生命周期回归
+node tests/unit/team-default-fixture.mjs ./lib    # 团队默认值双向同步、热重载与竞态回归
 node tests/unit/public-profile-smoke.mjs          # 干净用户配置下的确定性冒烟
 python -m unittest discover -s tests/unit -v      # Python 驱动的门禁
 ```
 
-这三套测试**不联网、不读你的真实 profile、不调真实模型**。给改动补断言时请顺着这个前提写：
+这些测试**不联网、不读你的真实 profile、不调真实模型**。给改动补断言时请顺着这个前提写：
 需要复现的状态用 fake agent 造出来，别把它变成「得先装好一整套环境才跑得动」的测试。
 
 ## 提交与 PR

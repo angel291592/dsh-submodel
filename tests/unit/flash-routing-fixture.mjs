@@ -2992,7 +2992,7 @@ await check('Config：实时字段可重建，宿主保留严格校验，默认�
   const config = entry.Config({});
   assertEqual(config.watchdog.get(), { mode: 'off', tiers: ['expert'], warnTokens: 100000, graceMs: 60000, maxRetries: 1 });
   assertEqual(config.fallbacks.get(), []);
-  const fields = Object.fromEntries(['executor', 'experts', 'economyRoutes', 'fallbacks', 'modelGroups', 'watchdog', 'autoUpdate'].map(name => {
+  const fields = Object.fromEntries(['executor', 'experts', 'economyRoutes', 'fallbacks', 'modelGroups', 'watchdog', 'autoUpdate', 'autoEnableTeam'].map(name => {
     const shape = new schema(entry.Config.dict[name].toJSON());
     delete shape.meta.volatile;
     return [name, shape];
@@ -3005,6 +3005,12 @@ await check('Config：实时字段可重建，宿主保留严格校验，默认�
   assertEqual(wire({ autoUpdate: false }).autoUpdate, false, '宿主重排后的表单字段仍可关闭');
   assertEqual(new schema(entry.Config.dict.autoUpdate.toJSON()).meta.volatile, true,
     'autoUpdate 必须是 volatile 字段，否则宿主设置服务拒绝保存');
+  assertEqual(config.autoEnableTeam.get(), true, '自动开启智能体团队默认开启');
+  assertEqual(entry.Config({ autoEnableTeam: false }).autoEnableTeam.get(), false, '显式关闭必须保留');
+  assertEqual(wire({}).autoEnableTeam, true, '宿主重排后的表单字段仍保留默认开启');
+  assertEqual(wire({ autoEnableTeam: false }).autoEnableTeam, false, '宿主重排后的表单字段仍可关闭');
+  assertEqual(new schema(entry.Config.dict.autoEnableTeam.toJSON()).meta.volatile, true,
+    'autoEnableTeam 必须是 volatile 字段，否则宿主设置服务拒绝保存');
   assertEqual(wire({}).modelGroups, 'legacy');
   const primary = { provider: 'synthetic-provider', model: 'example-a' };
   const groups = { executors: [{ ...primary, note: '代码优先', reasoningEffort: '' }], experts: [] };
@@ -3022,7 +3028,7 @@ await check('Config：实时字段可重建，宿主保留严格校验，默认�
     { watchdog: { tiers: ['expert', 'expert'] } }, { watchdog: { tiers: [] } },
     { watchdog: { mode: 'unknown' } }, { watchdog: { warnTokens: 2 ** 53 } },
     { watchdog: { warnTokens: 1.5 } }, { watchdog: { graceMs: 999 } }, { watchdog: { maxRetries: 3 } },
-    { autoUpdate: 'yes' }, { autoUpdate: 1 },
+    { autoUpdate: 'yes' }, { autoUpdate: 1 }, { autoEnableTeam: 'yes' }, { autoEnableTeam: 0 },
   ]) assertThrows(() => entry.Config(invalid));
 });
 
@@ -3634,6 +3640,12 @@ await check('team-fit：段名唯一', () => {
 });
 await check('team-fit：主脑 + standard + 团队开 → 非空动态协作指引，不再要求固定三行开场', () => {
   assert(FIT_TEXT !== '', '正例必须产出正文');
+  assert(FIT_TEXT.startsWith('## 智能体团队队形自动管理（本会话已开启 Agent Teams）'), '段标题必须使用新的自动管理名称');
+  assert(!FIT_TEXT.includes('## 团队队形自检'), '不得残留旧的队形自检标题');
+  const tagged = FIT_TEXT.match(/队形自检：[^\s，。」]+/g) ?? [];
+  assert(tagged.length >= 5, `正文应多次示范带来源标识的队形自检开头，实际 ${tagged.length} 处`);
+  assert(tagged.every((line) => line === '队形自检：Submodel评估团队协作方法中'),
+    `每处队形自检都必须带 Submodel 来源标识：${JSON.stringify(tagged)}`);
   assert(!/^可并行性：/m.test(FIT_TEXT), '不得保留固定三行开场模板');
   assert(!FIT_TEXT.includes('第一次收到实际任务时'), '不得把首次判断写成永久规则');
   assert(!FIT_TEXT.includes('只有任务范围或写域改变才重判'), '重判触发不得仅限范围或写域变化');
@@ -3657,14 +3669,14 @@ await check('team-fit：每个新任务开场有可见的轻量队形自检，�
   for (const phrase of [
     '每次收到新的实际任务',
     '首次面向用户的回复开头、执行该任务前',
-    '单独输出一行以「队形自检：」开头',
+    '单独输出一行以「队形自检：Submodel评估团队协作方法中」开头',
     '问候、致谢和纯闲聊不触发',
     '同一目标的普通跟进、进度查询和重试本身不重复汇报',
     '若补充澄清或新发现带来影响剩余工作的实质新事实，按后文的重新判断规则处理',
     '同一会话新增的独立实际任务，按新任务再次输出',
     '开场只写已经知道的决定和依据',
     '开场不预填负责人、写域和验收方式；真正组建团队并行时，再把这些内容写进共享任务板（串行委派给单个执行档不建任务板）',
-    '决定发生实质变化时，再次用一行「队形自检：……」',
+    '决定发生实质变化时，再次用一行「队形自检：Submodel评估团队协作方法中，……」',
     '从并行收缩为串行时说明发现的依赖或冲突',
   ]) {
     assert(FIT_TEXT.includes(phrase), `正文缺少：${phrase}`);
@@ -3988,7 +4000,7 @@ function loadClientInternals() {
   const eol = clientSource.includes('\r\n') ? '\r\n' : '\n';
   const instrumented = clientSource.slice(0, returnAt)
     + `return {${eol}      __clientForTest: { directoryOf, watchdogFields, readinessOf, estimateSavings, formatOne, SavingsEstimator, dictionaries, keyOf, modeLabels, statusTones, modelCatalogCall,`
-    + ` UpdateFields, StarHost, StarActivation, StarDialog, starText, starSeen, rememberStarSeen, requestStar, takeStarPending, starStyle,`
+    + ` UpdateFields, AutoTeamFields, StarHost, StarActivation, StarDialog, starText, starSeen, rememberStarSeen, requestStar, takeStarPending, starStyle,`
     + ` STAR_URL, STAR_EVENT, STAR_STORAGE_KEY, STAR_PENDING_KEY, makeModelNotice, noticeText, configuredRouteKeys,`
     + ` loadSeenRoutes, saveSeenRoutes, MODEL_SEEN_KEY, noticeStyle, MODEL_REFERENCE, referenceLang, referenceText, ModelReference },${eol}      `
     + clientSource.slice(returnAt + 'return {'.length);
@@ -4627,6 +4639,30 @@ await check('设置页：自动更新开关默认勾选，取消勾选回传 fal
   assert(/fields = \[[^\]]*'autoUpdate'/.test(clientInternals.source), 'autoUpdate 必须纳入保存/冲突检测字段');
   assert(clientInternals.source.includes('element(UpdateFields, { value: settings.autoUpdate, change: edit, translate })'),
     '自动更新开关必须渲染在设置页里');
+});
+await check('设置页：自动开启智能体团队默认勾选并显示推荐说明，取消勾选回传 false 且已接入编辑器', () => {
+  const changes = [];
+  const translate = (key) => `T:${key}`;
+  const onTree = clientInternals.AutoTeamFields({ value: undefined, change: (key, value) => changes.push([key, value]), translate });
+  assertEqual(onTree.type, 'section');
+  assertEqual(onTree.props['data-submodel-section'], 'autoEnableTeam');
+  const onInput = findVnodes(onTree, (node) => node.type === 'input')[0];
+  assertEqual(onInput.props.type, 'checkbox');
+  assertEqual(onInput.props['data-submodel-field'], 'autoEnableTeam');
+  assertEqual(onInput.props.checked, true, '未设置过时自动开启智能体团队默认开启');
+  assert(vnodeText(onTree).includes('T:autoEnableTeamToggle') && vnodeText(onTree).includes('T:autoEnableTeamHelp'));
+  onInput.props.onChange({ target: { checked: false } });
+  assertEqual(changes, [['autoEnableTeam', false]]);
+  const offTree = clientInternals.AutoTeamFields({ value: false, change: () => {}, translate });
+  assertEqual(findVnodes(offTree, (node) => node.type === 'input')[0].props.checked, false, '关闭后必须显示未勾选');
+  const zh = clientInternals.dictionaries.zh;
+  const en = clientInternals.dictionaries.en;
+  assertEqual(zh.autoEnableTeamToggle, '自动开启智能体团队');
+  assertEqual(zh.autoEnableTeamHelp, '推荐打开，主脑会根据任务判断是否需要分配团队以及如何分配，会为95%以上的任务降低token消耗和减少幻觉');
+  assert(en.autoEnableTeamToggle?.trim() && en.autoEnableTeamHelp?.trim() && en.autoEnableTeam?.trim(), '英文新键不得为空');
+  assert(/fields = \[[^\]]*'autoEnableTeam'/.test(clientInternals.source), 'autoEnableTeam 必须纳入保存/冲突检测字段');
+  assert(clientInternals.source.includes('element(AutoTeamFields, { value: settings.autoEnableTeam, change: edit, translate })'),
+    '自动开启智能体团队开关必须渲染在设置页里');
 });
 await check('点星弹窗：中英文文案齐备且新键已接通', () => {
   for (const key of ['autoUpdate', 'autoUpdateToggle', 'autoUpdateHelp', 'starTitle', 'starBody', 'starAction', 'starLater']) {
